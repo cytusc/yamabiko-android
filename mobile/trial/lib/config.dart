@@ -121,11 +121,14 @@ String buildConfig(
   b.writeln('');
 
   // FEC: rebuild lost packets instead of waiting for retransmission.
+  // min = 0: a generation asks for one repair to begin with, and for none
+  // once the path has long lost nothing — the sender then keeps repairs to
+  // where they cost little (a hundredth of a stream, not a sixteenth).
   b
     ..writeln('[fec]')
     ..writeln('enabled = ${node.fec}')
     ..writeln('gen = 16')
-    ..writeln('min = 1')
+    ..writeln('min = 0')
     ..writeln('target = 0.001')
     ..writeln('harq = true')
     ..writeln('');

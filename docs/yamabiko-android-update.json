@@ -1,22 +1,22 @@
 {
-  "version": "2.9.8",
-  "notes": "2.9.8: 规则包(10 个列表)自动下载与每天更新，常驻规则一键全体加载；去掉设置里的规则库入口和导入列表；后台不再轮询、熄屏放慢服务循环",
-  "publishedAt": "2026-12-19T18:30:21Z",
+  "version": "2.9.9",
+  "notes": "2.9.9: 上游 rc.3 重建（修复测速后连接卡死：reset 流不再占满窗口）；FEC min=0——线路无丢包时修复包从 1/16 降到约 1/100，下载更快",
+  "publishedAt": "2026-12-19T18:53:25Z",
   "apks": {
     "arm64-v8a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.8.apk",
-      "size": 32154127,
-      "sha256": "69dd8d877968399a742aad784cc4b1f37511fd6ece84632c76193b7a9b90469c"
+      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.9.apk",
+      "size": 32159179,
+      "sha256": "385a26fa738291af51051ade4fef9010f79a6627b5f0b9c78dd0b7709d80869e"
     },
     "armeabi-v7a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.8.apk",
-      "size": 29575737,
-      "sha256": "30eff7056e4c7b2d8f02ffa5d33d8d6673c87eb37b4c4899a87fcf6b3caceb00"
+      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.9.apk",
+      "size": 29580885,
+      "sha256": "66d0871a9311949337b0164f9a69b7d6e4e5e5eadd3253df046ab02621123d74"
     },
     "x86_64": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.8.apk",
-      "size": 34399840,
-      "sha256": "b710a71650d9eb1e0fd6bead3e6e90d80b2818aab38d2ea158f9873b19926e84"
+      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.9.apk",
+      "size": 34404928,
+      "sha256": "ba2cbaaf80206f79cfdae817806821740cdb17037ba1ea8dbba4538a31adfa38"
     }
   }
 }
