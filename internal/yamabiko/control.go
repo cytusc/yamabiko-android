@@ -133,7 +133,7 @@ func runControl(addr string, cli relay.Transport, exits []string, cfgPath string
 		return nil, err
 	}
 	srv := &http.Server{
-		Handler:           newControl(cli, exits, cfgPath, engine, ns, desk, quit, nil),
+		Handler:           newControl(cli, exits, cfgPath, engine, ns, desk, quit, nil, nil),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      20 * time.Second, // subscription fetch is bounded to 15s
@@ -156,7 +156,7 @@ func runControl(addr string, cli relay.Transport, exits []string, cfgPath string
 // requests. A run with no address to listen on -- inside a phone's VPN
 // service, where another application could reach a local port -- asks it
 // directly (Tunnel.Control).
-func newControl(cli relay.Transport, exits []string, cfgPath string, engine *appengine.Engine, ns *netstack.Engine, desk *names.Desk, quit func(), meter *traffic.Meter) http.Handler {
+func newControl(cli relay.Transport, exits []string, cfgPath string, engine *appengine.Engine, ns *netstack.Engine, desk *names.Desk, quit func(), meter *traffic.Meter, dial func(context.Context, string, string) (net.Conn, error)) http.Handler {
 	var configMu sync.Mutex // serializes config read-modify-write operations
 	status := func() map[string]any {
 		i := cli.ActiveServer()
@@ -288,6 +288,8 @@ func newControl(cli relay.Transport, exits []string, cfgPath string, engine *app
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		_, _ = io.WriteString(w, metrics.Prometheus(cli.Stats(), cli.Hops()))
 	})
+	// GET /speed: a download through the tunnel itself, for the speed test.
+	mux.HandleFunc("/speed", speedHandler(dial))
 	mux.HandleFunc("/switch", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

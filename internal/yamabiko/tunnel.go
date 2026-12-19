@@ -436,7 +436,7 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 		}()
 	}
 	if ready != nil {
-		ready(settings, &Tunnel{control: newControl(live, live.names, "", nil, outside, desk, stop, meter)})
+		ready(settings, &Tunnel{control: newControl(live, live.names, "", nil, outside, desk, stop, meter, streams.DialContext)})
 	}
 
 	select {

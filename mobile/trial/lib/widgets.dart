@@ -549,6 +549,11 @@ class _LiveBuilderState extends State<LiveBuilder> {
 
   void _onNotify() {
     if (!mounted || !_active) return;
+    // Off screen (screen off, another app) nobody reads this: skip the
+    // rebuild. The poller still ticks (slower) and the page catches up on the
+    // first notify after the app returns.
+    final lc = WidgetsBinding.instance.lifecycleState;
+    if (lc != null && lc != AppLifecycleState.resumed) return;
     setState(() {});
   }
 

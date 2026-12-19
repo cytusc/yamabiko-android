@@ -25,6 +25,16 @@ void main() {
       expect(NameRule.parse('nonsense'), isNull);
     });
 
+    test('a list rule keeps its path and says it is a list', () {
+      final r = NameRule.parse('list,/data/user/0/x/files/lists/gfw.txt,proxy');
+      expect(r, isNotNull);
+      expect(r!.isList, isTrue);
+      expect(r.kind, NameRule.listKind);
+      expect(r.value, '/data/user/0/x/files/lists/gfw.txt');
+      expect(r.line, 'list,/data/user/0/x/files/lists/gfw.txt,proxy');
+      expect(NameRule.kinds.contains('list'), isFalse); // not hand-typed
+    });
+
     test('json round trip and rejection', () {
       final r = NameRule.fromJson({
         'kind': 'keyword',

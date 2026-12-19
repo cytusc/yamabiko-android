@@ -94,10 +94,16 @@ class YamabikoCore {
   /// request's ("GET", "/status"; "POST", "/switch?exit=NAME"), [body] its
   /// body. Returns JSON: {"status": the HTTP status, "body": the answer as
   /// text}.
-  static Future<String> tunnelControl(String method, String target,
-          [String body = '']) async =>
-      await _channel.invokeMethod<String>('tunnelControl',
-          {'method': method, 'target': target, 'body': body}) ??
+  static Future<String> tunnelControl(
+    String method,
+    String target, [
+    String body = '',
+  ]) async =>
+      await _channel.invokeMethod<String>('tunnelControl', {
+        'method': method,
+        'target': target,
+        'body': body,
+      }) ??
       '';
 
   // ---- self-update ----
@@ -109,6 +115,11 @@ class YamabikoCore {
   /// The app's cache directory (absolute path).
   static Future<String> cacheDir() async =>
       await _channel.invokeMethod<String>('cacheDir') ?? '';
+
+  /// The app's private files directory (absolute path): where a list a rule
+  /// names has to live, since the core reads it by path.
+  static Future<String> filesDir() async =>
+      await _channel.invokeMethod<String>('filesDir') ?? '';
 
   /// Whether the system lets this app install packages (the "install unknown
   /// apps" switch); always true before Android O.

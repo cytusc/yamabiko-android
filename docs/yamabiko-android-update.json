@@ -1,22 +1,22 @@
 {
-  "version": "2.9.3",
-  "notes": "2.9.3: 省电——退到后台/锁屏后轮询 2s→15s，VPN 服务常驻循环放慢（1s→2.5s、0.5s→1.5s）",
-  "publishedAt": "2026-12-19T15:53:38Z",
+  "version": "2.9.4",
+  "notes": "2.9.4: 分流导入规则列表(gfw等)；节点测速(经隧道下载10MB)；修复连接失败后重试立即报 context canceled；后台不重建页面、轮询不叠加",
+  "publishedAt": "2026-12-19T16:53:16Z",
   "apks": {
     "arm64-v8a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.3.apk",
-      "size": 32073587,
-      "sha256": "8bd0960e4e3a948fe59f7c92b063ed0e7d4e225142fc04fa3e7e0d042d9cec9a"
+      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.4.apk",
+      "size": 32088591,
+      "sha256": "f81e049538f9f82548d4f9106ef080119c4d61a0641fde03b8b082d130613b66"
     },
     "armeabi-v7a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.3.apk",
-      "size": 29512633,
-      "sha256": "d4d0b1b8b4d209b24c0f6e081bb3c19c3712d0cb19060920d31713172d591977"
+      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.4.apk",
+      "size": 29542969,
+      "sha256": "4d6d8661702af4c71fbee0e46692d457cac71ebd166fb03b2947c992adaf7f0d"
     },
     "x86_64": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.3.apk",
-      "size": 34318916,
-      "sha256": "c21ca73f242f819cd95199289bb9cb8df157ba1282017a4d912069cb0027b593"
+      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.4.apk",
+      "size": 34399840,
+      "sha256": "2d06f6090f980219045fb0ca734b5c410084588a185a78d59e645fe64979dc06"
     }
   }
 }

@@ -173,6 +173,7 @@ class YamabikoCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
             "updateChnroute" -> background(result) { mobile.Mobile.updateChnroute() }
             "abi" -> result.success(Build.SUPPORTED_ABIS.firstOrNull() ?: "")
             "cacheDir" -> result.success(appContext?.cacheDir?.absolutePath ?: "")
+            "filesDir" -> result.success(appContext?.filesDir?.absolutePath ?: "")
             "canInstall" -> result.success(canInstall())
             "openInstallSettings" -> {
                 openInstallSettings()
@@ -244,6 +245,13 @@ class YamabikoCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
         perApp: List<String> = emptyList(),
     ) {
         val ctx = appContext ?: return
+        // A previous attempt's error must not be taken for this one's: the
+        // wait for the tunnel to come up reads TunnelLastError before the
+        // service has entered StartTunnel, and would stop the new attempt.
+        try {
+            mobile.Mobile.clearTunnelError()
+        } catch (_: Throwable) {
+        }
         val i = Intent().setClassName(ctx.packageName, "${ctx.packageName}.YamabikoVpnService")
         i.putExtra("config", config)
         if (perAppMode.isNotEmpty()) i.putExtra("perAppMode", perAppMode)

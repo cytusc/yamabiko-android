@@ -122,6 +122,7 @@ class _RunPageState extends State<RunPage> {
           if (s.conn == ConnState.error && s.lastError.isNotEmpty)
             _ErrorCard(s: s),
           _SpeedCard(s: s),
+          _SpeedTestCard(s: s),
           const _OutboundCard(),
           _ConfigCard(s: s, node: node),
           _DetailsToggle(
@@ -612,6 +613,81 @@ class _SpeedCard extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 节点测速: a download through the tunnel itself — the core's /speed handler
+/// dials with the tunnel's own streams and reports the rate it saw. The
+/// app's sockets are outside the VPN, so only the core can measure this.
+class _SpeedTestCard extends StatelessWidget {
+  final AppState s;
+  const _SpeedTestCard({required this.s});
+
+  @override
+  Widget build(BuildContext context) {
+    final on = s.isConnected;
+    final busy = s.speedTesting;
+    final mbps = s.speedMbps;
+    final value = busy
+        ? '测速中…'
+        : (mbps != null ? '↓ ${mbps.toStringAsFixed(1)} Mbps' : '—');
+    final String sub;
+    if (s.speedError.isNotEmpty) {
+      sub = s.speedError;
+    } else if (!on) {
+      sub = '连接后测当前节点的下载速度';
+    } else if (mbps != null && s.speedTtfbMs > 0) {
+      sub = '首字节 ${s.speedTtfbMs} ms · 经隧道下载 10 MB';
+    } else {
+      sub = '经隧道下载 10 MB，测当前节点的速度';
+    }
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.speed, size: 18, color: YamabikoColors.muted(context)),
+              const SizedBox(width: 6),
+              const Text(
+                '节点测速',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              const Spacer(),
+              if (busy)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              else
+                TextButton(
+                  onPressed: on ? () => s.runSpeedTest() : null,
+                  child: Text(mbps == null ? '测速' : '重测'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            sub,
+            style: TextStyle(
+              fontSize: 11,
+              color: s.speedError.isNotEmpty
+                  ? YamabikoColors.red
+                  : YamabikoColors.muted(context),
+            ),
           ),
         ],
       ),

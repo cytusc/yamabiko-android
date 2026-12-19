@@ -108,6 +108,47 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  // ---- 节点测速 (throughput, Mbit/s, through the running tunnel) ----
+  double? speedMbps;
+  int speedTtfbMs = 0;
+  bool speedTesting = false;
+  String speedError = '';
+
+  /// GET /speed: the core downloads 10 MiB through the tunnel and answers
+  /// with the rate it saw. The app's own sockets are outside the VPN, so
+  /// this is the only way to measure the tunnel from inside the app.
+  Future<void> runSpeedTest() async {
+    if (speedTesting) return;
+    speedTesting = true;
+    speedError = '';
+    notifyListeners();
+    try {
+      final raw = await YamabikoCore.tunnelControl('GET', '/speed', '');
+      final w = jsonDecode(raw);
+      final status = w is Map ? (w['status'] as num?)?.toInt() ?? 0 : 0;
+      final body = w is Map ? '${w['body'] ?? ''}' : '';
+      Map<String, dynamic>? m;
+      try {
+        final d = jsonDecode(body);
+        if (d is Map) m = d.cast<String, dynamic>();
+      } catch (_) {}
+      if (status == 200 && m != null && m['ok'] == true) {
+        speedMbps = (m['mbps'] as num?)?.toDouble();
+        speedTtfbMs = (m['ttfb_ms'] as num?)?.toInt() ?? 0;
+      } else {
+        final msg = m?['error'];
+        speedError = msg == null || '$msg'.isEmpty
+            ? '测速失败（${status == 0 ? '未连接' : status}）'
+            : '测速失败：$msg';
+      }
+    } catch (e) {
+      speedError = '测速失败：$e';
+    } finally {
+      speedTesting = false;
+      notifyListeners();
+    }
+  }
+
   // ---- per-app routing ----
   String perAppMode = 'off'; // off | allow | block
   List<String> perApp = []; // package names (used by allow / block)
@@ -241,6 +282,13 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       nameRules = [];
     }
+    // A list rule names a file in this app's private files: an install that
+    // was cleared (or restored from a backup) has the rule but not the file,
+    // and the core refuses the whole config. Drop such rules on load.
+    nameRules = [
+      for (final r in nameRules)
+        if (!r.isList || File(r.value).existsSync()) r,
+    ];
     try {
       final rawLanes = sp.getString('lanes');
       if (rawLanes != null && rawLanes.isNotEmpty) {
@@ -590,6 +638,46 @@ class AppState extends ChangeNotifier {
     if (conn == ConnState.connected) restart();
   }
 
+  /// Downloads the domain list at [url] into the app's private files
+  /// (lists/<name>) and points a rule at it: `list,<abs path>,<verdict>`.
+  /// Replaces the verdict when the same file is already ruled. Returns ""
+  /// on success, else the reason.
+  Future<String> importRuleList(String name, String url, String verdict) async {
+    final dir = await YamabikoCore.filesDir();
+    if (dir.isEmpty) return '取不到应用目录';
+    final safe = name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    final folder = Directory('$dir/lists');
+    final path = '${folder.path}/$safe';
+    try {
+      await folder.create(recursive: true);
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 15);
+      final req = await client
+          .getUrl(Uri.parse(url))
+          .timeout(const Duration(seconds: 20));
+      req.headers.set('User-Agent', 'yamabiko');
+      final resp = await req.close().timeout(const Duration(seconds: 30));
+      if (resp.statusCode != 200) return '规则列表返回 ${resp.statusCode}';
+      final bytes = await resp.fold<List<int>>(<int>[], (a, b) => a..addAll(b));
+      if (bytes.isEmpty) return '规则列表是空的';
+      await File(path).writeAsBytes(bytes, flush: true);
+    } catch (e) {
+      return '下载失败：$e';
+    }
+    final rule = NameRule(NameRule.listKind, path, verdict);
+    final list = [...nameRules];
+    final at = list.indexWhere(
+      (r) => r.kind == NameRule.listKind && r.value == path,
+    );
+    if (at >= 0) {
+      list[at] = rule;
+    } else {
+      list.add(rule);
+    }
+    await setNameRules(list);
+    return '';
+  }
+
   /// GET /names/try?name=N — which way a name would go and why.
   Future<(String, String)> tryName(String name) async {
     final raw = await YamabikoCore.tunnelControl(
@@ -869,7 +957,22 @@ class AppState extends ChangeNotifier {
     _pollTimer = null;
   }
 
+  bool _pollBusy = false;
+
+  /// One poll at a time: the control plane is in-process and a slow answer
+  /// (the speed test holds it for up to thirty seconds) must not let the
+  /// timer stack a second poll on top of the first.
   Future<void> _poll() async {
+    if (_pollBusy) return;
+    _pollBusy = true;
+    try {
+      await _pollOnce();
+    } finally {
+      _pollBusy = false;
+    }
+  }
+
+  Future<void> _pollOnce() async {
     if (!_polling) return;
     // Detect the tunnel having ended on its own (the core's last path gone).
     try {

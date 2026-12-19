@@ -650,6 +650,7 @@ class NameRule {
   NameRule(this.kind, this.value, this.verdict);
 
   static const kinds = ['suffix', 'domain', 'keyword'];
+  static const listKind = 'list';
   static const verdicts = ['direct', 'proxy', 'block'];
   static const _aliases = {
     'domain-suffix': 'suffix',
@@ -660,13 +661,17 @@ class NameRule {
 
   String get line => '$kind,${value.trim()},$verdict';
 
+  /// Whether this rule is a file of names (`list,<path>,<verdict>`) rather
+  /// than one name: its value is the file's path.
+  bool get isList => kind == listKind;
+
   /// A route.rules line as a rule about names; null for an address rule.
   static NameRule? parse(String line) {
     final p = line.split(',');
     if (p.length != 3) return null;
     var kind = p[0].trim().toLowerCase();
     kind = _aliases[kind] ?? kind;
-    if (!kinds.contains(kind)) return null;
+    if (!kinds.contains(kind) && kind != listKind) return null;
     var verdict = p[2].trim().toLowerCase();
     verdict = _aliases[verdict] ?? verdict;
     return NameRule(kind, p[1].trim(), verdict);
@@ -683,7 +688,11 @@ class NameRule {
     final kind = '${j['kind'] ?? ''}';
     final value = '${j['value'] ?? ''}'.trim();
     final verdict = '${j['verdict'] ?? ''}'.trim();
-    if (!kinds.contains(kind) || value.isEmpty || verdict.isEmpty) return null;
+    if ((!kinds.contains(kind) && kind != listKind) ||
+        value.isEmpty ||
+        verdict.isEmpty) {
+      return null;
+    }
     return NameRule(kind, value, verdict);
   }
 }

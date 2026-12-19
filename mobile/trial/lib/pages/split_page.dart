@@ -85,6 +85,39 @@ Color _verdictColor(BuildContext context, String verdict) => switch (verdict) {
   _ => YamabikoColors.muted(context),
 };
 
+/// The domain lists offered for import: the file name, what it holds, the
+/// verdict it usually wants. Served from dl.1122275.xyz (our copy of
+/// Loyalsoldier/clash-rules' release lists), with the upstream as fallback.
+class _ListPreset {
+  final String file;
+  final String title;
+  final String verdict;
+  const _ListPreset(this.file, this.title, this.verdict);
+}
+
+const _listBase = 'https://dl.1122275.xyz/rules';
+const _listMirror =
+    'https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release';
+
+const _listPresets = <_ListPreset>[
+  _ListPreset('gfw.txt', 'GFW 被墙域名 · 4,493 条', 'proxy'),
+  _ListPreset('proxy.txt', '代理常用域名 · 26,858 条', 'proxy'),
+  _ListPreset('direct.txt', '国内域名直连 · 108,294 条', 'direct'),
+  _ListPreset('reject.txt', '广告 / 追踪拦截 · 216,499 条', 'block'),
+  _ListPreset('apple.txt', 'Apple 服务 · 165 条', 'direct'),
+  _ListPreset('google.txt', 'Google 服务 · 112 条', 'proxy'),
+  _ListPreset('icloud.txt', 'iCloud · 53 条', 'direct'),
+  _ListPreset('private.txt', '内网域名 · 132 条', 'direct'),
+  _ListPreset('greatfire.txt', 'GreatFire 测试域名 · 12 条', 'proxy'),
+  _ListPreset('tld-not-cn.txt', '非中国 TLD · 817 条', 'proxy'),
+];
+
+/// The leaf of a path: the file a list rule points at.
+String listBaseName(String path) {
+  final i = path.lastIndexOf('/');
+  return i >= 0 ? path.substring(i + 1) : path;
+}
+
 class _NamesView extends StatefulWidget {
   const _NamesView();
 
@@ -96,6 +129,7 @@ class _NamesViewState extends State<_NamesView> {
   final TextEditingController _try = TextEditingController();
   String _tryResult = '';
   bool _trying = false;
+  bool _importing = false;
 
   @override
   void dispose() {
@@ -125,8 +159,166 @@ class _NamesViewState extends State<_NamesView> {
     }
   }
 
+  /// Asks which list and which verdict, downloads it, and adds the rule.
+  Future<void> _importList() async {
+    final s = AppState.instance;
+    final verdicts = <String>[...NameRule.verdicts, ...s.lanes.keys];
+    final preset = await showModalBottomSheet<_ListPreset>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 14, 20, 4),
+              child: Text(
+                '导入域名列表（Loyalsoldier/clash-rules）',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                '下载到手机后由核心按域名匹配；列表越大命中越多，也越占内存。',
+                style: TextStyle(fontSize: 12),
+              ),
+            ),
+            for (final p in _listPresets)
+              ListTile(
+                dense: true,
+                title: Text(p.title, style: const TextStyle(fontSize: 14)),
+                subtitle: Text(p.file, style: const TextStyle(fontSize: 11)),
+                onTap: () => Navigator.of(ctx).pop(p),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (preset == null || !mounted) return;
+    var verdict = verdicts.contains(preset.verdict) ? preset.verdict : 'proxy';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('导入 ${preset.file}'),
+          content: DropdownButtonFormField<String>(
+            initialValue: verdict,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              isDense: true,
+              labelText: '走向',
+            ),
+            items: [
+              for (final v in verdicts)
+                DropdownMenuItem(
+                  value: v,
+                  child: Text(
+                    NameRule.verdicts.contains(v)
+                        ? nameVerdictLabel(v)
+                        : '通道 $v',
+                  ),
+                ),
+            ],
+            onChanged: (v) => setLocal(() => verdict = v ?? verdict),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('下载并导入'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _importing = true);
+    var err = await s.importRuleList(
+      preset.file,
+      '$_listBase/${preset.file}',
+      verdict,
+    );
+    if (err.isNotEmpty) {
+      err = await s.importRuleList(
+        preset.file,
+        '$_listMirror/${preset.file}',
+        verdict,
+      );
+    }
+    if (!mounted) return;
+    setState(() => _importing = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          err.isEmpty
+              ? '已导入 ${listBaseName(preset.file)} → ${NameRule.verdicts.contains(verdict) ? nameVerdictLabel(verdict) : '通道 $verdict'}'
+              : '导入失败：$err',
+        ),
+      ),
+    );
+  }
+
+  /// A list rule's only choice is its verdict: the file stays where it is.
+  Future<void> _editListVerdict(int index) async {
+    final s = AppState.instance;
+    final verdicts = <String>[...NameRule.verdicts, ...s.lanes.keys];
+    final cur = s.nameRules[index];
+    var verdict = verdicts.contains(cur.verdict) ? cur.verdict : 'proxy';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(listBaseName(cur.value)),
+          content: DropdownButtonFormField<String>(
+            initialValue: verdict,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              isDense: true,
+              labelText: '走向',
+            ),
+            items: [
+              for (final v in verdicts)
+                DropdownMenuItem(
+                  value: v,
+                  child: Text(
+                    NameRule.verdicts.contains(v)
+                        ? nameVerdictLabel(v)
+                        : '通道 $v',
+                  ),
+                ),
+            ],
+            onChanged: (v) => setLocal(() => verdict = v ?? verdict),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final list = [...s.nameRules];
+    list[index] = NameRule(cur.kind, cur.value, verdict);
+    await s.setNameRules(list);
+  }
+
   Future<void> _editRule([int? index]) async {
     final s = AppState.instance;
+    if (index != null && s.nameRules[index].isList) {
+      await _editListVerdict(index);
+      return;
+    }
     final lanes = s.lanes.keys.toList();
     final verdicts = <String>[...NameRule.verdicts, ...lanes];
     var kind = index == null ? 'suffix' : s.nameRules[index].kind;
@@ -326,6 +518,20 @@ class _NamesViewState extends State<_NamesView> {
                       ),
                     ),
                   ),
+                  if (_importing)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  else
+                    TextButton(
+                      onPressed: _importList,
+                      child: const Text('导入列表'),
+                    ),
                   TextButton(
                     onPressed: () => _editRule(),
                     child: const Text('添加规则'),
@@ -361,11 +567,17 @@ class _NamesViewState extends State<_NamesView> {
                         onTap: () => _editRule(i),
                         title: Row(
                           children: [
-                            FeatureTag(s.nameRules[i].kind),
+                            FeatureTag(
+                              s.nameRules[i].isList
+                                  ? '列表'
+                                  : s.nameRules[i].kind,
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                s.nameRules[i].value,
+                                s.nameRules[i].isList
+                                    ? listBaseName(s.nameRules[i].value)
+                                    : s.nameRules[i].value,
                                 style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,

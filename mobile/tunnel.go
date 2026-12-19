@@ -228,6 +228,16 @@ func TunnelLastError() string {
 	return tunnel.lastErr
 }
 
+// ClearTunnelError forgets why the last tunnel ended. The service's wait for a
+// new start to come up reads TunnelLastError: without this it would read the
+// previous attempt's error before the service has even entered StartTunnel,
+// take it for this attempt's, and stop the tunnel that is still coming up.
+func ClearTunnelError() {
+	tunnel.Lock()
+	tunnel.lastErr = ""
+	tunnel.Unlock()
+}
+
 // TunnelControl asks the running tunnel about itself, or tells it to change,
 // as a local program asks yamabiko's control address: method and target are
 // those of the request ("GET", "/status"; "POST", "/switch?exit=NAME";
