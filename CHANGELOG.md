@@ -132,6 +132,19 @@ silence.
 - **A reset from the path no longer ends a fake-TCP flow** unless it is at the
   very byte expected next, as RFC 5961 has real stacks do.
 
+### After the tag
+
+The archives and the iOS package were built again from a commit after the
+tag, with tsubasa's fix below.
+
+- **Fixed: speed tests no longer stall every connection after them.** A
+  stream reset with data still on its way to yamabiko kept that data counted
+  against the connection's window: a speed test, which drops its connections
+  when it is done, wore the window away, and then nothing came on any
+  stream until the session was made again. All that arrives of a reset
+  stream is now taken as read (tsubasa's changelog has the measurements).
+- **An example of routing by lanes**, `deploy/yamabiko-lanes.toml.example`.
+
 ## 1.0.0-rc.2.5 — 2026-12-16
 
 The last package before rc.3. It needs tsubasa 1.0.0-rc.2.5 to build; a
