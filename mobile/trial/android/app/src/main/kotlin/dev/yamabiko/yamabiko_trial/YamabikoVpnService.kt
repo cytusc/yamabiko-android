@@ -12,6 +12,7 @@ import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -203,8 +204,8 @@ class YamabikoVpnService : VpnService() {
         Thread({
             while (running && !stopping) {
                 try {
-                    // 1.5 s: a half-second wake-up is battery for nothing.
-                    Thread.sleep(1500)
+                    // 1.5 s on screen; 5 s with the screen off (battery).
+                    Thread.sleep(if (interactive()) 1500 else 5000)
                 } catch (_: InterruptedException) {
                     break
                 }
@@ -225,6 +226,12 @@ class YamabikoVpnService : VpnService() {
         }, "yamabiko-tun-watch").start()
     }
 
+    /** True while the screen is on; the loops back off when it is not. */
+    private fun interactive(): Boolean {
+        val pm = getSystemService(PowerManager::class.java) ?: return true
+        return pm.isInteractive
+    }
+
     /**
      * Asks the system whose each unnamed flow is: the core lists the flows it
      * has bytes for but no application, this asks
@@ -241,7 +248,8 @@ class YamabikoVpnService : VpnService() {
             try {
                 // Every 2.5 s is enough to name the flows: asking every second
                 // kept the process awake the whole time the tunnel was up.
-                Thread.sleep(2500)
+                // 8 s while the screen is off.
+                Thread.sleep(if (interactive()) 2500 else 8000)
             } catch (_: InterruptedException) {
                 break
             }

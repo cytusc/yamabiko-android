@@ -11,7 +11,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yamabiko_core/yamabiko_core.dart';
 
@@ -304,8 +304,17 @@ class AppState extends ChangeNotifier {
     subUrl = sp.getString('subUrl') ?? '';
     subNodes = sp.getStringList('subNodes') ?? [];
     subUpdated = sp.getString('subUpdated') ?? '';
+    rulesPackVersion = sp.getString('rulesPackVersion') ?? '';
+    try {
+      final c = jsonDecode(sp.getString('rulesPackCounts') ?? '{}');
+      if (c is Map) {
+        rulesPackCounts = c.map((k, v) => MapEntry('$k', (v as num).toInt()));
+      }
+    } catch (_) {}
     await _loadRuleBook();
     _autoRefreshRuleBook();
+    await _syncPackRules();
+    _autoRefreshRulesPack();
     notifyListeners();
     try {
       version = await YamabikoCore.version();
@@ -638,128 +647,145 @@ class AppState extends ChangeNotifier {
     if (conn == ConnState.connected) restart();
   }
 
-  // ---- 内置常驻列表（去广告 / 被墙域名） ----
+  // ---- 规则包（10 个域名列表，自动下载，每天检查更新） ----
 
-  /// The lists shipped inside the APK: written into the app's files the
-  /// first time the switch is turned on, then ruled like any imported list.
-  static const adListFile = 'reject.txt';
-  static const adListAsset = 'assets/rules/reject.txt';
-  static const gfwListFile = 'gfw.txt';
-  static const gfwListAsset = 'assets/rules/gfw.txt';
+  /// Where the pack and its manifest live.
+  static const rulesPackBase = 'https://dl.1122275.xyz/rules';
 
-  static bool _ruledBy(List<NameRule> rules, String file, String verdict) =>
-      rules.any(
-        (r) =>
-            r.isList &&
-            r.verdict == verdict &&
-            r.value.endsWith('/lists/$file'),
-      );
+  /// The manifest's version (its date) and how many entries its lists hold.
+  String rulesPackVersion = '';
+  Map<String, int> rulesPackCounts = const {};
+  bool rulesPackBusy = false;
 
-  /// Whether the built-in ad list is ruling names to block.
-  bool get adBlockOn => _ruledBy(nameRules, adListFile, 'block');
+  int get rulesPackTotal => rulesPackCounts.values.fold(0, (a, b) => a + b);
 
-  /// Whether the built-in GFW list is ruling names through the tunnel.
-  bool get gfwOn => _ruledBy(nameRules, gfwListFile, 'proxy');
-
-  /// Turns the built-in ad/tracker domain list on or off. Returns "" or why
-  /// it failed.
-  Future<String> setAdBlock(bool on) => _setBundledList(
-    file: adListFile,
-    asset: adListAsset,
-    verdict: 'block',
-    on: on,
-  );
-
-  /// Turns the built-in GFW domain list on or off. Returns "" or why it
-  /// failed.
-  Future<String> setGfw(bool on) => _setBundledList(
-    file: gfwListFile,
-    asset: gfwListAsset,
-    verdict: 'proxy',
-    on: on,
-  );
-
-  /// On writes a bundled list into the app's files (once) and adds
-  /// `list,<path>,<verdict>`; off drops that rule.
-  Future<String> _setBundledList({
-    required String file,
-    required String asset,
-    required String verdict,
-    required bool on,
-  }) async {
-    final dir = await YamabikoCore.filesDir();
-    if (dir.isEmpty) return '取不到应用目录';
-    final path = '$dir/lists/$file';
-    final list = [...nameRules];
-    if (!on) {
-      list.removeWhere((r) => r.isList && r.value == path);
-      await setNameRules(list);
-      return '';
-    }
-    final f = File(path);
-    if (!f.existsSync() || f.lengthSync() == 0) {
-      try {
-        await f.parent.create(recursive: true);
-        final d = await rootBundle.load(asset);
-        await f.writeAsBytes(
-          d.buffer.asUint8List(d.offsetInBytes, d.lengthInBytes),
-          flush: true,
-        );
-      } catch (e) {
-        return '内置列表写入失败：$e';
-      }
-    }
-    final at = list.indexWhere((r) => r.isList && r.value == path);
-    if (at >= 0) {
-      if (list[at].verdict != verdict) {
-        list[at] = NameRule(NameRule.listKind, path, verdict);
-        await setNameRules(list);
-      }
-    } else {
-      list.add(NameRule(NameRule.listKind, path, verdict));
-      await setNameRules(list);
-    }
-    return '';
-  }
-
-  /// Downloads the domain list at [url] into the app's private files
-  /// (lists/<name>) and points a rule at it: `list,<abs path>,<verdict>`.
-  /// Replaces the verdict when the same file is already ruled. Returns ""
-  /// on success, else the reason.
-  Future<String> importRuleList(String name, String url, String verdict) async {
-    final dir = await YamabikoCore.filesDir();
-    if (dir.isEmpty) return '取不到应用目录';
-    final safe = name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-    final folder = Directory('$dir/lists');
-    final path = '${folder.path}/$safe';
+  /// Fetches manifest.json, downloads the lists the phone does not have in
+  /// that exact form (first run: all of them), then points the list rules
+  /// at files/lists/*. Returns "" or why it failed.
+  Future<String> refreshRulesPack() async {
+    if (rulesPackBusy) return '正在更新中';
+    rulesPackBusy = true;
+    notifyListeners();
     try {
+      final dir = await YamabikoCore.filesDir();
+      if (dir.isEmpty) return '取不到应用目录';
+      final folder = Directory('$dir/lists');
       await folder.create(recursive: true);
       final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 15);
-      final req = await client
-          .getUrl(Uri.parse(url))
-          .timeout(const Duration(seconds: 20));
-      req.headers.set('User-Agent', 'yamabiko');
-      final resp = await req.close().timeout(const Duration(seconds: 30));
-      if (resp.statusCode != 200) return '规则列表返回 ${resp.statusCode}';
-      final bytes = await resp.fold<List<int>>(<int>[], (a, b) => a..addAll(b));
-      if (bytes.isEmpty) return '规则列表是空的';
-      await File(path).writeAsBytes(bytes, flush: true);
+        ..connectionTimeout = const Duration(seconds: 15)
+        ..userAgent = 'yamabiko';
+      try {
+        final mRaw = await _packFetch(client, '$rulesPackBase/manifest.json');
+        final m = jsonDecode(utf8.decode(mRaw));
+        if (m is! Map) return '规则包清单格式不对';
+        final lists = m['lists'] is List ? m['lists'] as List : const [];
+        final counts = <String, int>{};
+        for (final e in lists) {
+          if (e is! Map) continue;
+          final file = '${e['file'] ?? ''}';
+          final sha = '${e['sha256'] ?? ''}';
+          if (file.isEmpty || sha.isEmpty) continue;
+          counts[file] = (e['count'] as num?)?.toInt() ?? 0;
+          final f = File('${folder.path}/$file');
+          if (f.existsSync() && _shaOf(f) == sha) continue;
+          try {
+            final bytes = await _packFetch(client, '$rulesPackBase/$file');
+            if (bytes.isEmpty) continue;
+            if (sha256.convert(bytes).toString() != sha) continue;
+            final tmp = File('${f.path}.tmp');
+            await tmp.writeAsBytes(bytes, flush: true);
+            await tmp.rename(f.path);
+          } catch (_) {
+            // One list failing keeps the old copy; next refresh picks it up.
+          }
+        }
+        rulesPackVersion = '${m['version'] ?? ''}';
+        if (counts.isNotEmpty) rulesPackCounts = counts;
+        await _syncPackRules();
+        final sp = await SharedPreferences.getInstance();
+        await sp.setInt(
+          'rulesPackCheckedAt',
+          DateTime.now().millisecondsSinceEpoch,
+        );
+        await sp.setString('rulesPackVersion', rulesPackVersion);
+        await sp.setString('rulesPackCounts', jsonEncode(rulesPackCounts));
+        return '';
+      } finally {
+        client.close(force: true);
+      }
     } catch (e) {
-      return '下载失败：$e';
+      return _cleanError('$e');
+    } finally {
+      rulesPackBusy = false;
+      notifyListeners();
     }
-    final rule = NameRule(NameRule.listKind, path, verdict);
-    final list = [...nameRules];
-    final at = list.indexWhere(
-      (r) => r.kind == NameRule.listKind && r.value == path,
-    );
-    if (at >= 0) {
-      list[at] = rule;
-    } else {
-      list.add(rule);
+  }
+
+  Future<List<int>> _packFetch(HttpClient c, String url) async {
+    final req = await c
+        .getUrl(Uri.parse(url))
+        .timeout(const Duration(seconds: 20));
+    final resp = await req.close().timeout(const Duration(seconds: 30));
+    if (resp.statusCode != 200) {
+      await resp.drain<void>();
+      throw HttpException('HTTP ${resp.statusCode}');
     }
-    await setNameRules(list);
-    return '';
+    final out = <int>[];
+    await for (final chunk in resp.timeout(const Duration(seconds: 60))) {
+      out.addAll(chunk);
+    }
+    return out;
+  }
+
+  static String _shaOf(File f) {
+    try {
+      return sha256.convert(f.readAsBytesSync()).toString();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// Makes the list rules match the pack: one `list,<path>,<verdict>` per
+  /// list on disk, in [kRuleLists] order (later wins), keeping the
+  /// hand-written rules as they are. Writes nothing when already right.
+  Future<void> _syncPackRules() async {
+    final dir = await YamabikoCore.filesDir();
+    if (dir.isEmpty) return;
+    final manual = [
+      for (final r in nameRules)
+        if (!r.isList) r,
+    ];
+    final want = <NameRule>[
+      for (final l in kRuleLists)
+        if (File('$dir/lists/${l.file}').existsSync())
+          NameRule(NameRule.listKind, '$dir/lists/${l.file}', l.verdict),
+    ];
+    final next = [...manual, ...want];
+    var same = next.length == nameRules.length;
+    if (same) {
+      for (var i = 0; i < next.length; i++) {
+        final a = next[i], b = nameRules[i];
+        if (a.kind != b.kind || a.value != b.value || a.verdict != b.verdict) {
+          same = false;
+          break;
+        }
+      }
+    }
+    if (same) return;
+    await setNameRules(next);
+  }
+
+  /// The pack is checked at most once a day, quietly, when the app opens.
+  Future<void> _autoRefreshRulesPack() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final last = sp.getInt('rulesPackCheckedAt') ?? 0;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (last != 0 && now - last < const Duration(days: 1).inMilliseconds) {
+        return;
+      }
+      await refreshRulesPack();
+    } catch (_) {}
   }
 
   /// GET /names/try?name=N — which way a name would go and why.
@@ -1016,13 +1042,17 @@ class AppState extends ChangeNotifier {
   bool _foreground = true;
 
   /// Told by the app's lifecycle when it leaves or returns to the screen.
-  /// The tunnel's foreground service keeps the process alive and the timer
-  /// running while the screen is off, so a backgrounded app polls ten times
-  /// less often: a 2-second timer all night is what kept the phone awake.
+  /// Polling stops entirely off screen: the tunnel's foreground service
+  /// keeps the process alive, but a timer waking it every 15 s all night
+  /// was battery for nothing. Coming back polls at once.
   void setForeground(bool v) {
     if (_foreground == v) return;
     _foreground = v;
-    if (_polling) _startPolling();
+    if (v) {
+      if (conn == ConnState.connected) _startPolling();
+    } else {
+      _stopPolling();
+    }
   }
 
   void _startPolling() {

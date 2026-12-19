@@ -85,39 +85,6 @@ Color _verdictColor(BuildContext context, String verdict) => switch (verdict) {
   _ => YamabikoColors.muted(context),
 };
 
-/// The domain lists offered for import: the file name, what it holds, the
-/// verdict it usually wants. Served from dl.1122275.xyz (our copy of
-/// Loyalsoldier/clash-rules' release lists), with the upstream as fallback.
-class _ListPreset {
-  final String file;
-  final String title;
-  final String verdict;
-  const _ListPreset(this.file, this.title, this.verdict);
-}
-
-const _listBase = 'https://dl.1122275.xyz/rules';
-const _listMirror =
-    'https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release';
-
-const _listPresets = <_ListPreset>[
-  _ListPreset('gfw.txt', 'GFW 被墙域名 · 4,493 条', 'proxy'),
-  _ListPreset('proxy.txt', '代理常用域名 · 26,858 条', 'proxy'),
-  _ListPreset('direct.txt', '国内域名直连 · 108,294 条', 'direct'),
-  _ListPreset('reject.txt', '广告 / 追踪拦截 · 216,499 条', 'block'),
-  _ListPreset('apple.txt', 'Apple 服务 · 165 条', 'direct'),
-  _ListPreset('google.txt', 'Google 服务 · 112 条', 'proxy'),
-  _ListPreset('icloud.txt', 'iCloud · 53 条', 'direct'),
-  _ListPreset('private.txt', '内网域名 · 132 条', 'direct'),
-  _ListPreset('greatfire.txt', 'GreatFire 测试域名 · 12 条', 'proxy'),
-  _ListPreset('tld-not-cn.txt', '非中国 TLD · 817 条', 'proxy'),
-];
-
-/// The leaf of a path: the file a list rule points at.
-String listBaseName(String path) {
-  final i = path.lastIndexOf('/');
-  return i >= 0 ? path.substring(i + 1) : path;
-}
-
 class _NamesView extends StatefulWidget {
   const _NamesView();
 
@@ -129,9 +96,8 @@ class _NamesViewState extends State<_NamesView> {
   final TextEditingController _try = TextEditingController();
   String _tryResult = '';
   bool _trying = false;
-  bool _importing = false;
-  bool _listBusy = false;
-  bool _ruleBookBusy = false;
+  bool _packBusy = false;
+  bool _packOpen = false;
 
   /// 最近判定 is kept folded: the list changes on every tick and nobody
   /// reads it while picking rules; a tap opens it.
@@ -165,161 +131,27 @@ class _NamesViewState extends State<_NamesView> {
     }
   }
 
-  /// Flips one of the built-in lists (gfw / ad) and shows why if it failed.
-  Future<void> _toggleList(bool v, Future<String> Function(bool) set) async {
-    setState(() => _listBusy = true);
-    final err = await set(v);
-    if (!mounted) return;
-    setState(() => _listBusy = false);
-    if (err.isNotEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-    }
-  }
-
-  Future<void> _updateRuleBook() async {
-    if (_ruleBookBusy) return;
+  /// Pulls the pack's manifest, downloads what changed, and refreshes the
+  /// China network list at the same time.
+  Future<void> _updatePack() async {
+    if (_packBusy) return;
     final s = AppState.instance;
-    setState(() => _ruleBookBusy = true);
-    final err = await s.refreshRuleBook();
+    setState(() => _packBusy = true);
+    final err = await s.refreshRulesPack();
+    final rbErr = await s.refreshRuleBook();
     if (!mounted) return;
-    setState(() => _ruleBookBusy = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          err.isEmpty
-              ? '规则库已更新至 ${s.chnrouteDate} · ${_comma(s.chnrouteCount)} 条网段'
-              : '规则更新失败：$err',
-        ),
-      ),
-    );
-  }
-
-  /// Asks which list, then downloads and imports it at once with the verdict
-  /// the preset carries (change it later from the rule itself).
-  Future<void> _importList() async {
-    final s = AppState.instance;
-    final verdicts = <String>[...NameRule.verdicts, ...s.lanes.keys];
-    final preset = await showModalBottomSheet<_ListPreset>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 14, 20, 4),
-              child: Text(
-                '导入域名列表（Loyalsoldier/clash-rules）',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                '点一下直接下载并导入，走向按列表自动定；导入后可点规则改走向。',
-                style: TextStyle(fontSize: 12),
-              ),
-            ),
-            for (final p in _listPresets)
-              ListTile(
-                dense: true,
-                title: Text(p.title, style: const TextStyle(fontSize: 14)),
-                subtitle: Text(
-                  '${p.file} → ${nameVerdictLabel(p.verdict)}',
-                  style: const TextStyle(fontSize: 11),
-                ),
-                onTap: () => Navigator.of(ctx).pop(p),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (preset == null || !mounted) return;
-    final verdict = verdicts.contains(preset.verdict)
-        ? preset.verdict
-        : 'proxy';
-    setState(() => _importing = true);
-    var err = await s.importRuleList(
-      preset.file,
-      '$_listBase/${preset.file}',
-      verdict,
-    );
-    if (err.isNotEmpty) {
-      err = await s.importRuleList(
-        preset.file,
-        '$_listMirror/${preset.file}',
-        verdict,
-      );
-    }
-    if (!mounted) return;
-    setState(() => _importing = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          err.isEmpty
-              ? '已导入 ${listBaseName(preset.file)} → ${NameRule.verdicts.contains(verdict) ? nameVerdictLabel(verdict) : '通道 $verdict'}'
-              : '导入失败：$err',
-        ),
-      ),
-    );
-  }
-
-  /// A list rule's only choice is its verdict: the file stays where it is.
-  Future<void> _editListVerdict(int index) async {
-    final s = AppState.instance;
-    final verdicts = <String>[...NameRule.verdicts, ...s.lanes.keys];
-    final cur = s.nameRules[index];
-    var verdict = verdicts.contains(cur.verdict) ? cur.verdict : 'proxy';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(listBaseName(cur.value)),
-          content: DropdownButtonFormField<String>(
-            initialValue: verdict,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              isDense: true,
-              labelText: '走向',
-            ),
-            items: [
-              for (final v in verdicts)
-                DropdownMenuItem(
-                  value: v,
-                  child: Text(
-                    NameRule.verdicts.contains(v)
-                        ? nameVerdictLabel(v)
-                        : '通道 $v',
-                  ),
-                ),
-            ],
-            onChanged: (v) => setLocal(() => verdict = v ?? verdict),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('保存'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (ok != true) return;
-    final list = [...s.nameRules];
-    list[index] = NameRule(cur.kind, cur.value, verdict);
-    await s.setNameRules(list);
+    setState(() => _packBusy = false);
+    final msg = err.isNotEmpty
+        ? '规则包更新失败：$err'
+        : (rbErr.isNotEmpty
+              ? '国内网段更新失败：$rbErr'
+              : '规则包已更新（${s.rulesPackVersion.isEmpty ? '—' : s.rulesPackVersion} · '
+                    '${_comma(s.rulesPackTotal)} 条）');
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _editRule([int? index]) async {
     final s = AppState.instance;
-    if (index != null && s.nameRules[index].isList) {
-      await _editListVerdict(index);
-      return;
-    }
     final lanes = s.lanes.keys.toList();
     final verdicts = <String>[...NameRule.verdicts, ...lanes];
     var kind = index == null ? 'suffix' : s.nameRules[index].kind;
@@ -444,6 +276,11 @@ class _NamesViewState extends State<_NamesView> {
       builder: (context, _) {
         final s = AppState.instance;
         final rep = s.namesReport;
+        // The pack's lists are not shown one by one: only hand-written rules.
+        final manual = [
+          for (var k = 0; k < s.nameRules.length; k++)
+            if (!s.nameRules[k].isList) (k, s.nameRules[k]),
+        ];
         return ListView(
           padding: const EdgeInsets.only(bottom: 28),
           children: [
@@ -506,56 +343,108 @@ class _NamesViewState extends State<_NamesView> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(22, 12, 22, 4),
-              child: Text(
-                '常驻规则',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: YamabikoColors.muted(context),
-                ),
+              padding: const EdgeInsets.fromLTRB(22, 12, 12, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '常驻规则',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: YamabikoColors.muted(context),
+                      ),
+                    ),
+                  ),
+                  if (_packBusy)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  else
+                    TextButton(
+                      onPressed: _updatePack,
+                      child: Text(
+                        '立即更新',
+                        style: TextStyle(
+                          color: YamabikoColors.green,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
             AppCard(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Column(
                 children: [
-                  SwitchListTile(
-                    dense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-                    title: const Text(
-                      '拦截广告与追踪域名',
-                      style: TextStyle(fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      '内置 Loyalsoldier reject 列表 216,499 条 → 拦截，不用下载',
-                      style: TextStyle(
-                        fontSize: 11,
+                  InkWell(
+                    onTap: () => setState(() => _packOpen = !_packOpen),
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
+                      title: Text(
+                        '规则包（${kRuleLists.length} 个列表）',
+                        style: const TextStyle(fontSize: 14),
+                      ),
+                      subtitle: Text(
+                        s.rulesPackVersion.isEmpty
+                            ? '还没有下载 · 点右上角「立即更新」'
+                            : '${_comma(s.rulesPackTotal)} 条 · 更新于 ${s.rulesPackVersion} · 每天检查更新',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: YamabikoColors.muted(context),
+                        ),
+                      ),
+                      trailing: Icon(
+                        _packOpen ? Icons.expand_less : Icons.expand_more,
+                        size: 20,
                         color: YamabikoColors.muted(context),
                       ),
                     ),
-                    value: s.adBlockOn,
-                    onChanged: _listBusy
-                        ? null
-                        : (v) => _toggleList(v, s.setAdBlock),
                   ),
-                  const Divider(height: 1, indent: 16, endIndent: 16),
-                  SwitchListTile(
-                    dense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-                    title: const Text('被墙域名', style: TextStyle(fontSize: 14)),
-                    subtitle: Text(
-                      '内置 GFW 列表 4,493 条 → 隧道，命中不再靠探测',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: YamabikoColors.muted(context),
+                  if (_packOpen)
+                    for (final l in kRuleLists) ...[
+                      const Divider(height: 1, indent: 16, endIndent: 16),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                l.title,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            ),
+                            Text(
+                              nameVerdictLabel(l.verdict),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: _verdictColor(context, l.verdict),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 68,
+                              child: Text(
+                                '${_comma(s.rulesPackCounts[l.file] ?? l.count)} 条',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: YamabikoColors.muted(context),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    value: s.gfwOn,
-                    onChanged: _listBusy
-                        ? null
-                        : (v) => _toggleList(v, s.setGfw),
-                  ),
+                    ],
                   const Divider(height: 1, indent: 16, endIndent: 16),
                   ListTile(
                     dense: true,
@@ -570,22 +459,6 @@ class _NamesViewState extends State<_NamesView> {
                         color: YamabikoColors.muted(context),
                       ),
                     ),
-                    trailing: _ruleBookBusy
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : TextButton(
-                            onPressed: _updateRuleBook,
-                            child: Text(
-                              '立即更新',
-                              style: TextStyle(
-                                color: YamabikoColors.green,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
                   ),
                 ],
               ),
@@ -596,7 +469,7 @@ class _NamesViewState extends State<_NamesView> {
                 children: [
                   Expanded(
                     child: Text(
-                      '域名规则（${s.nameRules.length}）',
+                      '域名规则（${manual.length}）',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -604,20 +477,6 @@ class _NamesViewState extends State<_NamesView> {
                       ),
                     ),
                   ),
-                  if (_importing)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 6),
-                      child: SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  else
-                    TextButton(
-                      onPressed: _importList,
-                      child: const Text('导入列表'),
-                    ),
                   TextButton(
                     onPressed: () => _editRule(),
                     child: const Text('添加规则'),
@@ -625,11 +484,11 @@ class _NamesViewState extends State<_NamesView> {
                 ],
               ),
             ),
-            if (s.nameRules.isEmpty)
+            if (manual.isEmpty)
               Padding(
-                padding: EdgeInsets.fromLTRB(22, 2, 22, 0),
+                padding: const EdgeInsets.fromLTRB(22, 2, 22, 0),
                 child: Text(
-                  '还没有规则：每个域名交给探测决定（国内直连 / 国外走隧道）。加一条规则可以固定某个域名的走向。',
+                  '还没有手写规则：没命中规则包的域名交给探测决定（国内直连 / 国外走隧道）。加一条规则可以固定某个域名的走向。',
                   style: TextStyle(
                     fontSize: 12,
                     color: YamabikoColors.muted(context),
@@ -642,7 +501,7 @@ class _NamesViewState extends State<_NamesView> {
                 padding: const EdgeInsets.symmetric(vertical: 2),
                 child: Column(
                   children: [
-                    for (var i = 0; i < s.nameRules.length; i++) ...[
+                    for (var i = 0; i < manual.length; i++) ...[
                       if (i > 0)
                         const Divider(height: 1, indent: 16, endIndent: 16),
                       ListTile(
@@ -650,20 +509,14 @@ class _NamesViewState extends State<_NamesView> {
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 12,
                         ),
-                        onTap: () => _editRule(i),
+                        onTap: () => _editRule(manual[i].$1),
                         title: Row(
                           children: [
-                            FeatureTag(
-                              s.nameRules[i].isList
-                                  ? '列表'
-                                  : s.nameRules[i].kind,
-                            ),
+                            FeatureTag(manual[i].$2.kind),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                s.nameRules[i].isList
-                                    ? listBaseName(s.nameRules[i].value)
-                                    : s.nameRules[i].value,
+                                manual[i].$2.value,
                                 style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
@@ -674,15 +527,12 @@ class _NamesViewState extends State<_NamesView> {
                           ],
                         ),
                         subtitle: Text(
-                          NameRule.verdicts.contains(s.nameRules[i].verdict)
-                              ? nameVerdictLabel(s.nameRules[i].verdict)
-                              : '通道 ${s.nameRules[i].verdict}',
+                          NameRule.verdicts.contains(manual[i].$2.verdict)
+                              ? nameVerdictLabel(manual[i].$2.verdict)
+                              : '通道 ${manual[i].$2.verdict}',
                           style: TextStyle(
                             fontSize: 12,
-                            color: _verdictColor(
-                              context,
-                              s.nameRules[i].verdict,
-                            ),
+                            color: _verdictColor(context, manual[i].$2.verdict),
                           ),
                         ),
                         trailing: IconButton(
@@ -692,7 +542,7 @@ class _NamesViewState extends State<_NamesView> {
                             size: 18,
                             color: YamabikoColors.muted(context),
                           ),
-                          onPressed: () => _removeRule(i),
+                          onPressed: () => _removeRule(manual[i].$1),
                         ),
                       ),
                     ],

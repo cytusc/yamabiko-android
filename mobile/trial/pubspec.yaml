@@ -1,7 +1,7 @@
 name: yamabiko_trial
 description: "yamabiko's proxy mode on a phone: a trial of the Go core."
 publish_to: 'none'
-version: 2.9.7+50
+version: 2.9.8+51
 
 environment:
   sdk: ^3.13.1
@@ -25,6 +25,3 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/rules/reject.txt
-    - assets/rules/gfw.txt

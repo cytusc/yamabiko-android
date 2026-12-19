@@ -23,26 +23,6 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  bool _updating = false;
-
-  Future<void> _updateRuleBook() async {
-    if (_updating) return;
-    setState(() => _updating = true);
-    final s = AppState.instance;
-    final err = await s.refreshRuleBook();
-    if (!mounted) return;
-    setState(() => _updating = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          err.isEmpty
-              ? '规则库已更新至 ${s.chnrouteDate} · ${_thousands(s.chnrouteCount)} 条网段'
-              : '规则更新失败：$err',
-        ),
-      ),
-    );
-  }
-
   void _push(Widget page) {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
   }
@@ -114,50 +94,6 @@ class _SettingsPageState extends State<SettingsPage> {
                               title: '分应用代理',
                               subtitle: _perAppLine(s),
                               onTap: () => _push(const PerAppPage()),
-                            ),
-                            const Divider(height: 1, indent: 16, endIndent: 16),
-                            ListTile(
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              leading: Icon(
-                                Icons.public,
-                                color: YamabikoColors.green,
-                                size: 22,
-                              ),
-                              title: const Text(
-                                '规则库',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              subtitle: Text(
-                                '${s.chnrouteDate.isEmpty ? '—' : s.chnrouteDate} · '
-                                '${_thousands(s.chnrouteCount)} 条网段（每 7 天自动更新）',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: YamabikoColors.muted(context),
-                                ),
-                              ),
-                              trailing: _updating
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : TextButton(
-                                      onPressed: _updateRuleBook,
-                                      child: Text(
-                                        '立即更新',
-                                        style: TextStyle(
-                                          color: YamabikoColors.green,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
                             ),
                           ],
                         ),
@@ -404,14 +340,4 @@ String _perAppLine(AppState s) {
   return s.perAppMode == 'allow'
       ? '仅选中的 ${s.perApp.length} 个应用走隧道'
       : '${s.perApp.length} 个应用不走隧道';
-}
-
-String _thousands(int n) {
-  final t = n.toString();
-  final b = StringBuffer();
-  for (var i = 0; i < t.length; i++) {
-    if (i > 0 && (t.length - i) % 3 == 0) b.write(',');
-    b.write(t[i]);
-  }
-  return b.toString();
 }

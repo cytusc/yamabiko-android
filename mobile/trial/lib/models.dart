@@ -697,6 +697,34 @@ class NameRule {
   }
 }
 
+/// One list of the rules pack the app keeps on the phone: the file under
+/// files/lists/, what it holds in words, and the verdict its names get.
+/// The order of [kRuleLists] is the order the rules are written in — later
+/// rules win on a conflict (see the pack's README).
+class RuleList {
+  final String file;
+  final String title;
+  final String verdict;
+  final int count;
+  const RuleList(this.file, this.title, this.verdict, this.count);
+}
+
+/// The lists in yamabiko's rules pack (dl.1122275.xyz/rules), newest first
+/// glance order: specific lists, then the broad tld-not-cn, direct, and
+/// reject last so a blocked name is blocked whatever else names it.
+const kRuleLists = <RuleList>[
+  RuleList('gfw.txt', 'GFW 被墙域名', 'proxy', 4493),
+  RuleList('proxy.txt', '代理常用域名', 'proxy', 26858),
+  RuleList('apple.txt', 'Apple 服务', 'direct', 165),
+  RuleList('google.txt', 'Google 服务', 'proxy', 112),
+  RuleList('icloud.txt', 'iCloud', 'direct', 53),
+  RuleList('private.txt', '内网域名', 'direct', 132),
+  RuleList('greatfire.txt', 'GreatFire 测试域名', 'proxy', 12),
+  RuleList('tld-not-cn.txt', '非中国 TLD', 'proxy', 817),
+  RuleList('direct.txt', '国内域名直连', 'direct', 108294),
+  RuleList('reject.txt', '广告 / 追踪拦截', 'block', 216499),
+];
+
 /// What became of one name: one of the names desk's recent decisions.
 class NameDecision {
   final String name, verdict, by, asked, routed, note, lane;
