@@ -132,6 +132,10 @@ class _NamesViewState extends State<_NamesView> {
   bool _importing = false;
   bool _adBusy = false;
 
+  /// 最近判定 is kept folded: the list changes on every tick and nobody
+  /// reads it while picking rules; a tap opens it.
+  bool _recentOpen = false;
+
   @override
   void dispose() {
     _try.dispose();
@@ -642,18 +646,49 @@ class _NamesViewState extends State<_NamesView> {
                   ],
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(22, 14, 22, 4),
-              child: Text(
-                '最近判定',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: YamabikoColors.muted(context),
+            InkWell(
+              onTap: () => setState(() => _recentOpen = !_recentOpen),
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 14, 16, 6),
+                child: Row(
+                  children: [
+                    Text(
+                      '最近判定',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: YamabikoColors.muted(context),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        rep == null
+                            ? '连接后显示'
+                            : (rep.recent.isEmpty
+                                  ? '暂无'
+                                  : (_recentOpen
+                                        ? '${rep.recent.length} 条'
+                                        : '${rep.recent.length} 条 · 点开看')),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: YamabikoColors.muted(context),
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      _recentOpen ? Icons.expand_less : Icons.expand_more,
+                      size: 20,
+                      color: YamabikoColors.muted(context),
+                    ),
+                  ],
                 ),
               ),
             ),
-            if (rep == null)
+            if (!_recentOpen)
+              const SizedBox(height: 6)
+            else if (rep == null)
               Padding(
                 padding: EdgeInsets.fromLTRB(22, 2, 22, 0),
                 child: Text(

@@ -1,22 +1,22 @@
 {
-  "version": "2.9.5",
-  "notes": "2.9.5: 内置去广告开关(内置 reject 列表 21.6 万条，域名层拦截)；修复切换节点时切换提示提前消失；握手无回应时给出密钥更换/网络提示",
-  "publishedAt": "2026-12-19T17:16:43Z",
+  "version": "2.9.6",
+  "notes": "2.9.6: 最近判定折叠(点开才看)；去掉已废弃的旧图表控件",
+  "publishedAt": "2026-12-19T17:51:17Z",
   "apks": {
     "arm64-v8a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.5.apk",
+      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.6.apk",
       "size": 33904562,
-      "sha256": "7541cd5c1beef9f3de134900533a4db0bd9be0b3af75e2a9256128e5b3e7e08c"
+      "sha256": "8a0cbc000416bf48577c3581f97d8e0dc582d4394ef55bfc46849dd9baafdd6f"
     },
     "armeabi-v7a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.5.apk",
-      "size": 31375324,
-      "sha256": "2758e765c74be0cb88be1534cd58cc501c6f547f8bff5c2ceb4da97586c7e70b"
+      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.6.apk",
+      "size": 31375328,
+      "sha256": "d82ffc8943721204a29d2c97e1c4bda47f1657dcbbcfd82d9b17913351ba81fc"
     },
     "x86_64": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.5.apk",
+      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.6.apk",
       "size": 36215815,
-      "sha256": "090356bfc617208452286523ed46ac4941c3dc362532bdae08c3e4958e0aba86"
+      "sha256": "5530cb497d2f6c88fca59508b5082dedf11b63fef36a6e6e5c57b6fac8dce70b"
     }
   }
 }
