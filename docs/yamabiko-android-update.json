@@ -1,22 +1,22 @@
 {
-  "version": "2.9.4",
-  "notes": "2.9.4: 分流导入规则列表(gfw等)；节点测速(经隧道下载10MB)；修复连接失败后重试立即报 context canceled；后台不重建页面、轮询不叠加",
-  "publishedAt": "2026-12-19T16:53:16Z",
+  "version": "2.9.5",
+  "notes": "2.9.5: 内置去广告开关(内置 reject 列表 21.6 万条，域名层拦截)；修复切换节点时切换提示提前消失；握手无回应时给出密钥更换/网络提示",
+  "publishedAt": "2026-12-19T17:16:43Z",
   "apks": {
     "arm64-v8a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.4.apk",
-      "size": 32088591,
-      "sha256": "f81e049538f9f82548d4f9106ef080119c4d61a0641fde03b8b082d130613b66"
+      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.5.apk",
+      "size": 33904562,
+      "sha256": "7541cd5c1beef9f3de134900533a4db0bd9be0b3af75e2a9256128e5b3e7e08c"
     },
     "armeabi-v7a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.4.apk",
-      "size": 29542969,
-      "sha256": "4d6d8661702af4c71fbee0e46692d457cac71ebd166fb03b2947c992adaf7f0d"
+      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.5.apk",
+      "size": 31375324,
+      "sha256": "2758e765c74be0cb88be1534cd58cc501c6f547f8bff5c2ceb4da97586c7e70b"
     },
     "x86_64": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.4.apk",
-      "size": 34399840,
-      "sha256": "2d06f6090f980219045fb0ca734b5c410084588a185a78d59e645fe64979dc06"
+      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.5.apk",
+      "size": 36215815,
+      "sha256": "090356bfc617208452286523ed46ac4941c3dc362532bdae08c3e4958e0aba86"
     }
   }
 }

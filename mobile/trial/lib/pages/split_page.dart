@@ -130,6 +130,7 @@ class _NamesViewState extends State<_NamesView> {
   String _tryResult = '';
   bool _trying = false;
   bool _importing = false;
+  bool _adBusy = false;
 
   @override
   void dispose() {
@@ -156,6 +157,17 @@ class _NamesViewState extends State<_NamesView> {
       setState(() => _tryResult = '查不了：$e');
     } finally {
       if (mounted) setState(() => _trying = false);
+    }
+  }
+
+  Future<void> _toggleAdBlock(bool v) async {
+    final s = AppState.instance;
+    setState(() => _adBusy = true);
+    final err = await s.setAdBlock(v);
+    if (!mounted) return;
+    setState(() => _adBusy = false);
+    if (err.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
     }
   }
 
@@ -502,6 +514,23 @@ class _NamesViewState extends State<_NamesView> {
                     ],
                   ),
                 ],
+              ),
+            ),
+            AppCard(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: SwitchListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                title: const Text('拦截广告与追踪域名', style: TextStyle(fontSize: 14)),
+                subtitle: Text(
+                  '内置 Loyalsoldier reject 列表，命中直接拦截，不用下载',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: YamabikoColors.muted(context),
+                  ),
+                ),
+                value: s.adBlockOn,
+                onChanged: _adBusy ? null : _toggleAdBlock,
               ),
             ),
             Padding(

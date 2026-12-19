@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yamabiko_core/yamabiko_core.dart';
 
@@ -436,7 +437,6 @@ class AppState extends ChangeNotifier {
   void _settleStopped() {
     conn = ConnState.stopped;
     connectedAt = null;
-    switchingTo = '';
     lastError = '';
     errorLogs = '';
     listening = '';
@@ -636,6 +636,60 @@ class AppState extends ChangeNotifier {
     await _persist();
     notifyListeners();
     if (conn == ConnState.connected) restart();
+  }
+
+  // ---- 内置去广告（域名拦截） ----
+
+  /// The reject list shipped inside the APK: written into the app's files the
+  /// first time the switch is turned on, then ruled like any imported list.
+  static const adListFile = 'reject.txt';
+  static const adListAsset = 'assets/rules/reject.txt';
+
+  /// Whether the built-in ad list is ruling names to block.
+  bool get adBlockOn => nameRules.any(
+    (r) =>
+        r.isList &&
+        r.verdict == 'block' &&
+        r.value.endsWith('/lists/$adListFile'),
+  );
+
+  /// Turns the built-in ad/tracker domain list on or off: on writes the
+  /// bundled list into the app's files (once) and adds
+  /// `list,<path>,block`, off drops that rule. Returns "" or why it failed.
+  Future<String> setAdBlock(bool on) async {
+    final dir = await YamabikoCore.filesDir();
+    if (dir.isEmpty) return '取不到应用目录';
+    final path = '$dir/lists/$adListFile';
+    final list = [...nameRules];
+    if (!on) {
+      list.removeWhere((r) => r.isList && r.value == path);
+      await setNameRules(list);
+      return '';
+    }
+    final f = File(path);
+    if (!f.existsSync() || f.lengthSync() == 0) {
+      try {
+        await f.parent.create(recursive: true);
+        final d = await rootBundle.load(adListAsset);
+        await f.writeAsBytes(
+          d.buffer.asUint8List(d.offsetInBytes, d.lengthInBytes),
+          flush: true,
+        );
+      } catch (e) {
+        return '内置列表写入失败：$e';
+      }
+    }
+    final at = list.indexWhere((r) => r.isList && r.value == path);
+    if (at >= 0) {
+      if (list[at].verdict != 'block') {
+        list[at] = NameRule(NameRule.listKind, path, 'block');
+        await setNameRules(list);
+      }
+    } else {
+      list.add(NameRule(NameRule.listKind, path, 'block'));
+      await setNameRules(list);
+    }
+    return '';
   }
 
   /// Downloads the domain list at [url] into the app's private files
@@ -1180,7 +1234,12 @@ class AppState extends ChangeNotifier {
   String _cleanError(String e) {
     e = e.replaceAll(RegExp(r'^PlatformException[^:]*:\s*'), '');
     e = e.replaceAll(RegExp(r'\[yamabiko_core\]\s*'), '');
-    return e.trim();
+    e = e.trim();
+    if (e.contains('UDP timed out') ||
+        e.contains('no answer to the handshake')) {
+      e = '$e\n提示：节点没有回应——节点的连接密钥可能已更换（重新导入节点链接），或当前网络不通 UDP。';
+    }
+    return e;
   }
 
   void dispose() {
