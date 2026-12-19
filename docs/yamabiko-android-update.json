@@ -1,22 +1,22 @@
 {
-  "version": "2.9.6",
-  "notes": "2.9.6: 最近判定折叠(点开才看)；去掉已废弃的旧图表控件",
-  "publishedAt": "2026-12-19T17:51:17Z",
+  "version": "2.9.7",
+  "notes": "2.9.7: 分流-域名页新增「常驻规则」(广告拦截 / 被墙域名 开关 + 国内网段直连与立即更新)；导入列表选完即按预设走向直接导入",
+  "publishedAt": "2026-12-19T18:07:14Z",
   "apks": {
     "arm64-v8a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.6.apk",
-      "size": 33904562,
-      "sha256": "8a0cbc000416bf48577c3581f97d8e0dc582d4394ef55bfc46849dd9baafdd6f"
+      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.7.apk",
+      "size": 33995554,
+      "sha256": "c58bf284f2197c98aeb78758bebf8e501c69c466b1f8756c763dc5d6962cd6ad"
     },
     "armeabi-v7a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.6.apk",
-      "size": 31375328,
-      "sha256": "d82ffc8943721204a29d2c97e1c4bda47f1657dcbbcfd82d9b17913351ba81fc"
+      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.7.apk",
+      "size": 31400780,
+      "sha256": "59ebadf184fcf762b11172e948e7f4f50b160b6a60acd114a33a95ed1c20dd5b"
     },
     "x86_64": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.6.apk",
-      "size": 36215815,
-      "sha256": "5530cb497d2f6c88fca59508b5082dedf11b63fef36a6e6e5c57b6fac8dce70b"
+      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.7.apk",
+      "size": 36241267,
+      "sha256": "5a7d7bca513343bf5cf75e18a3b2a4d8c049b56b907c7c26e3cc599fc0b1fc76"
     }
   }
 }

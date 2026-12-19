@@ -638,28 +638,58 @@ class AppState extends ChangeNotifier {
     if (conn == ConnState.connected) restart();
   }
 
-  // ---- 内置去广告（域名拦截） ----
+  // ---- 内置常驻列表（去广告 / 被墙域名） ----
 
-  /// The reject list shipped inside the APK: written into the app's files the
+  /// The lists shipped inside the APK: written into the app's files the
   /// first time the switch is turned on, then ruled like any imported list.
   static const adListFile = 'reject.txt';
   static const adListAsset = 'assets/rules/reject.txt';
+  static const gfwListFile = 'gfw.txt';
+  static const gfwListAsset = 'assets/rules/gfw.txt';
+
+  static bool _ruledBy(List<NameRule> rules, String file, String verdict) =>
+      rules.any(
+        (r) =>
+            r.isList &&
+            r.verdict == verdict &&
+            r.value.endsWith('/lists/$file'),
+      );
 
   /// Whether the built-in ad list is ruling names to block.
-  bool get adBlockOn => nameRules.any(
-    (r) =>
-        r.isList &&
-        r.verdict == 'block' &&
-        r.value.endsWith('/lists/$adListFile'),
+  bool get adBlockOn => _ruledBy(nameRules, adListFile, 'block');
+
+  /// Whether the built-in GFW list is ruling names through the tunnel.
+  bool get gfwOn => _ruledBy(nameRules, gfwListFile, 'proxy');
+
+  /// Turns the built-in ad/tracker domain list on or off. Returns "" or why
+  /// it failed.
+  Future<String> setAdBlock(bool on) => _setBundledList(
+    file: adListFile,
+    asset: adListAsset,
+    verdict: 'block',
+    on: on,
   );
 
-  /// Turns the built-in ad/tracker domain list on or off: on writes the
-  /// bundled list into the app's files (once) and adds
-  /// `list,<path>,block`, off drops that rule. Returns "" or why it failed.
-  Future<String> setAdBlock(bool on) async {
+  /// Turns the built-in GFW domain list on or off. Returns "" or why it
+  /// failed.
+  Future<String> setGfw(bool on) => _setBundledList(
+    file: gfwListFile,
+    asset: gfwListAsset,
+    verdict: 'proxy',
+    on: on,
+  );
+
+  /// On writes a bundled list into the app's files (once) and adds
+  /// `list,<path>,<verdict>`; off drops that rule.
+  Future<String> _setBundledList({
+    required String file,
+    required String asset,
+    required String verdict,
+    required bool on,
+  }) async {
     final dir = await YamabikoCore.filesDir();
     if (dir.isEmpty) return '取不到应用目录';
-    final path = '$dir/lists/$adListFile';
+    final path = '$dir/lists/$file';
     final list = [...nameRules];
     if (!on) {
       list.removeWhere((r) => r.isList && r.value == path);
@@ -670,7 +700,7 @@ class AppState extends ChangeNotifier {
     if (!f.existsSync() || f.lengthSync() == 0) {
       try {
         await f.parent.create(recursive: true);
-        final d = await rootBundle.load(adListAsset);
+        final d = await rootBundle.load(asset);
         await f.writeAsBytes(
           d.buffer.asUint8List(d.offsetInBytes, d.lengthInBytes),
           flush: true,
@@ -681,12 +711,12 @@ class AppState extends ChangeNotifier {
     }
     final at = list.indexWhere((r) => r.isList && r.value == path);
     if (at >= 0) {
-      if (list[at].verdict != 'block') {
-        list[at] = NameRule(NameRule.listKind, path, 'block');
+      if (list[at].verdict != verdict) {
+        list[at] = NameRule(NameRule.listKind, path, verdict);
         await setNameRules(list);
       }
     } else {
-      list.add(NameRule(NameRule.listKind, path, 'block'));
+      list.add(NameRule(NameRule.listKind, path, verdict));
       await setNameRules(list);
     }
     return '';

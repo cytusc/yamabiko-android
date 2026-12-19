@@ -130,7 +130,8 @@ class _NamesViewState extends State<_NamesView> {
   String _tryResult = '';
   bool _trying = false;
   bool _importing = false;
-  bool _adBusy = false;
+  bool _listBusy = false;
+  bool _ruleBookBusy = false;
 
   /// 最近判定 is kept folded: the list changes on every tick and nobody
   /// reads it while picking rules; a tap opens it.
@@ -164,18 +165,37 @@ class _NamesViewState extends State<_NamesView> {
     }
   }
 
-  Future<void> _toggleAdBlock(bool v) async {
-    final s = AppState.instance;
-    setState(() => _adBusy = true);
-    final err = await s.setAdBlock(v);
+  /// Flips one of the built-in lists (gfw / ad) and shows why if it failed.
+  Future<void> _toggleList(bool v, Future<String> Function(bool) set) async {
+    setState(() => _listBusy = true);
+    final err = await set(v);
     if (!mounted) return;
-    setState(() => _adBusy = false);
+    setState(() => _listBusy = false);
     if (err.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
     }
   }
 
-  /// Asks which list and which verdict, downloads it, and adds the rule.
+  Future<void> _updateRuleBook() async {
+    if (_ruleBookBusy) return;
+    final s = AppState.instance;
+    setState(() => _ruleBookBusy = true);
+    final err = await s.refreshRuleBook();
+    if (!mounted) return;
+    setState(() => _ruleBookBusy = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          err.isEmpty
+              ? '规则库已更新至 ${s.chnrouteDate} · ${_comma(s.chnrouteCount)} 条网段'
+              : '规则更新失败：$err',
+        ),
+      ),
+    );
+  }
+
+  /// Asks which list, then downloads and imports it at once with the verdict
+  /// the preset carries (change it later from the rule itself).
   Future<void> _importList() async {
     final s = AppState.instance;
     final verdicts = <String>[...NameRule.verdicts, ...s.lanes.keys];
@@ -195,7 +215,7 @@ class _NamesViewState extends State<_NamesView> {
             const Padding(
               padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(
-                '下载到手机后由核心按域名匹配；列表越大命中越多，也越占内存。',
+                '点一下直接下载并导入，走向按列表自动定；导入后可点规则改走向。',
                 style: TextStyle(fontSize: 12),
               ),
             ),
@@ -203,7 +223,10 @@ class _NamesViewState extends State<_NamesView> {
               ListTile(
                 dense: true,
                 title: Text(p.title, style: const TextStyle(fontSize: 14)),
-                subtitle: Text(p.file, style: const TextStyle(fontSize: 11)),
+                subtitle: Text(
+                  '${p.file} → ${nameVerdictLabel(p.verdict)}',
+                  style: const TextStyle(fontSize: 11),
+                ),
                 onTap: () => Navigator.of(ctx).pop(p),
               ),
           ],
@@ -211,47 +234,9 @@ class _NamesViewState extends State<_NamesView> {
       ),
     );
     if (preset == null || !mounted) return;
-    var verdict = verdicts.contains(preset.verdict) ? preset.verdict : 'proxy';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text('导入 ${preset.file}'),
-          content: DropdownButtonFormField<String>(
-            initialValue: verdict,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              isDense: true,
-              labelText: '走向',
-            ),
-            items: [
-              for (final v in verdicts)
-                DropdownMenuItem(
-                  value: v,
-                  child: Text(
-                    NameRule.verdicts.contains(v)
-                        ? nameVerdictLabel(v)
-                        : '通道 $v',
-                  ),
-                ),
-            ],
-            onChanged: (v) => setLocal(() => verdict = v ?? verdict),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('下载并导入'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || !mounted) return;
+    final verdict = verdicts.contains(preset.verdict)
+        ? preset.verdict
+        : 'proxy';
     setState(() => _importing = true);
     var err = await s.importRuleList(
       preset.file,
@@ -520,21 +505,89 @@ class _NamesViewState extends State<_NamesView> {
                 ],
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 12, 22, 4),
+              child: Text(
+                '常驻规则',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: YamabikoColors.muted(context),
+                ),
+              ),
+            ),
             AppCard(
               padding: const EdgeInsets.symmetric(vertical: 2),
-              child: SwitchListTile(
-                dense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-                title: const Text('拦截广告与追踪域名', style: TextStyle(fontSize: 14)),
-                subtitle: Text(
-                  '内置 Loyalsoldier reject 列表，命中直接拦截，不用下载',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: YamabikoColors.muted(context),
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                    title: const Text(
+                      '拦截广告与追踪域名',
+                      style: TextStyle(fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      '内置 Loyalsoldier reject 列表 216,499 条 → 拦截，不用下载',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: YamabikoColors.muted(context),
+                      ),
+                    ),
+                    value: s.adBlockOn,
+                    onChanged: _listBusy
+                        ? null
+                        : (v) => _toggleList(v, s.setAdBlock),
                   ),
-                ),
-                value: s.adBlockOn,
-                onChanged: _adBusy ? null : _toggleAdBlock,
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                    title: const Text('被墙域名', style: TextStyle(fontSize: 14)),
+                    subtitle: Text(
+                      '内置 GFW 列表 4,493 条 → 隧道，命中不再靠探测',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: YamabikoColors.muted(context),
+                      ),
+                    ),
+                    value: s.gfwOn,
+                    onChanged: _listBusy
+                        ? null
+                        : (v) => _toggleList(v, s.setGfw),
+                  ),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                    title: const Text('国内网段', style: TextStyle(fontSize: 14)),
+                    subtitle: Text(
+                      '${_comma(s.chnrouteCount)} 条 · '
+                      '${s.chnrouteDate.isEmpty ? '—' : s.chnrouteDate} · '
+                      '每 7 天自动更新 → 直连',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: YamabikoColors.muted(context),
+                      ),
+                    ),
+                    trailing: _ruleBookBusy
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : TextButton(
+                            onPressed: _updateRuleBook,
+                            child: Text(
+                              '立即更新',
+                              style: TextStyle(
+                                color: YamabikoColors.green,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                  ),
+                ],
               ),
             ),
             Padding(
@@ -1298,3 +1351,7 @@ class _FlowRow extends StatelessWidget {
     );
   }
 }
+
+/// 4134 -> "4,134".
+String _comma(int n) =>
+    n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
