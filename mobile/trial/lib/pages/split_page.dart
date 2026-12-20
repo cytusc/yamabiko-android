@@ -79,7 +79,7 @@ class _SplitPageState extends State<SplitPage> {
 String nameVerdictLabel(String verdict) => switch (verdict) {
   'direct' => '直连',
   'domestic' => '直连·自动',
-  'proxy' => '默认隧道',
+  'proxy' => '当前节点转发',
   'foreign' => '隧道·自动',
   'block' => '拦截',
   _ => '按地址',
@@ -414,6 +414,73 @@ class _NamesViewState extends State<_NamesView> {
     await s.setNameRules(list);
   }
 
+  String _ruleListVerdict(AppState s, RuleList list) {
+    final suffix = '/lists/${list.file}';
+    for (final rule in s.nameRules) {
+      if (rule.isList && rule.value.endsWith(suffix)) return rule.verdict;
+    }
+    return list.verdict;
+  }
+
+  Future<void> _pickRuleList(RuleList list) async {
+    final s = AppState.instance;
+    final suffix = '/lists/${list.file}';
+    final index = s.nameRules.indexWhere(
+      (rule) => rule.isList && rule.value.endsWith(suffix),
+    );
+    if (index < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('规则还没有下载，请先更新规则包')),
+      );
+      return;
+    }
+
+    final current = s.nameRules[index].verdict;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+              child: Text(
+                list.title,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+            ),
+            for (final target in const ['direct', 'proxy', 'block'])
+              ListTile(
+                title: Text(nameVerdictLabel(target)),
+                trailing: current == target
+                    ? const Icon(Icons.check, color: YamabikoColors.green)
+                    : null,
+                onTap: () => Navigator.of(ctx).pop(target),
+              ),
+            for (final node in s.nodes)
+              ListTile(
+                title: Text('节点 ${node.name}'),
+                subtitle: Text(
+                  node.server,
+                  style: const TextStyle(fontSize: 11),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: current == nodeLaneName(node.name)
+                    ? const Icon(Icons.check, color: YamabikoColors.green)
+                    : null,
+                onTap: () => Navigator.of(ctx).pop(nodeLaneName(node.name)),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || picked == current) return;
+    final rules = [...s.nameRules];
+    final old = rules[index];
+    rules[index] = NameRule(old.kind, old.value, picked);
+    await s.setNameRules(rules);
+  }
+
   Future<void> _removeRule(int index) async {
     final s = AppState.instance;
     final list = [...s.nameRules]..removeAt(index);
@@ -565,35 +632,47 @@ class _NamesViewState extends State<_NamesView> {
                   if (_packOpen)
                     for (final l in kRuleLists) ...[
                       const Divider(height: 1, indent: 16, endIndent: 16),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                l.title,
-                                style: const TextStyle(fontSize: 13),
-                              ),
-                            ),
-                            Text(
-                              nameVerdictLabel(l.verdict),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: _verdictColor(context, l.verdict),
-                              ),
-                            ),
-                            SizedBox(
-                              width: 68,
-                              child: Text(
-                                '${_comma(s.rulesPackCounts[l.file] ?? l.count)} 条',
-                                textAlign: TextAlign.right,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: YamabikoColors.muted(context),
+                      InkWell(
+                        onTap: () => _pickRuleList(l),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  l.title,
+                                  style: const TextStyle(fontSize: 13),
                                 ),
                               ),
-                            ),
-                          ],
+                              Text(
+                                s.targetLabel(_ruleListVerdict(s, l)),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: _targetColor(
+                                    context,
+                                    s,
+                                    _ruleListVerdict(s, l),
+                                  ),
+                                ),
+                              ),
+                              SizedBox(
+                                width: 68,
+                                child: Text(
+                                  '${_comma(s.rulesPackCounts[l.file] ?? l.count)} 条',
+                                  textAlign: TextAlign.right,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: YamabikoColors.muted(context),
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right,
+                                size: 18,
+                                color: YamabikoColors.muted(context),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -640,7 +719,7 @@ class _NamesViewState extends State<_NamesView> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(22, 2, 22, 0),
                 child: Text(
-                  '每条规则自己选走向：直连、默认隧道、拦截，或直接指定某个节点（如 节点 东京）。域名可按后缀、完整域名、关键词、正则匹配；IP 段按目标地址匹配。域名匹配优先级：完整域名 > 最长后缀 > 关键词 > 正则，手写规则优先于规则包。',
+                  '每条规则自己选走向：直连、当前节点转发、拦截，或直接指定某个节点（如 节点 东京）。域名可按后缀、完整域名、关键词、正则匹配；IP 段按目标地址匹配。域名匹配优先级：完整域名 > 最长后缀 > 关键词 > 正则，手写规则优先于规则包。',
                   style: TextStyle(
                     fontSize: 12,
                     color: YamabikoColors.muted(context),

@@ -818,8 +818,13 @@ class AppState extends ChangeNotifier {
     ]);
     final want = <NameRule>[
       for (final l in kRuleLists)
-        if (File('$dir/lists/${l.file}').existsSync())
-          NameRule(NameRule.listKind, '$dir/lists/${l.file}', l.verdict),
+        if (File('$dir/lists/${l.file}').existsSync()) ...[
+          NameRule(
+            NameRule.listKind,
+            '$dir/lists/${l.file}',
+            _savedRuleListVerdict(l, dir),
+          ),
+        ],
     ];
     final next = [...manual, ...want];
     var same = next.length == nameRules.length;
@@ -834,6 +839,16 @@ class AppState extends ChangeNotifier {
     }
     if (same) return;
     await setNameRules(next);
+  }
+
+  String _savedRuleListVerdict(RuleList list, String dir) {
+    final path = '$dir/lists/${list.file}';
+    for (final rule in nameRules) {
+      if (rule.isList && rule.value == path && rule.verdict.isNotEmpty) {
+        return rule.verdict;
+      }
+    }
+    return list.verdict;
   }
 
   /// The pack is checked at most once a day, quietly, when the app opens.
@@ -904,7 +919,7 @@ class AppState extends ChangeNotifier {
   /// node, or a lane the user made by hand.
   String targetLabel(String verdict) {
     if (verdict == 'direct') return '直连';
-    if (verdict == 'proxy') return '默认隧道';
+    if (verdict == 'proxy') return '当前节点转发';
     if (verdict == 'block') return '拦截';
     final node = allLanes[verdict];
     if (node == null) return '未知走向';
