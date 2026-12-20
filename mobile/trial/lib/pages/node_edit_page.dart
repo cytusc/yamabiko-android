@@ -31,7 +31,6 @@ class _NodeEditPageState extends State<NodeEditPage> {
   String _transport = 'auto'; // auto | udp | tcp
   int _paths = 4;
   bool _advOpen = false;
-  bool _obscure = true;
 
   bool get _editing => widget.index != null;
 
@@ -184,7 +183,7 @@ class _NodeEditPageState extends State<NodeEditPage> {
                 const Divider(height: 1),
                 TextField(
                   controller: _server,
-                  keyboardType: TextInputType.url,
+                  keyboardType: TextInputType.text,
                   autocorrect: false,
                   decoration: const InputDecoration(
                     labelText: '服务器地址',
@@ -195,20 +194,12 @@ class _NodeEditPageState extends State<NodeEditPage> {
                 const Divider(height: 1),
                 TextField(
                   controller: _pass,
-                  obscureText: _obscure,
+                  keyboardType: TextInputType.text,
                   autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
+                  enableSuggestions: true,
+                  decoration: const InputDecoration(
                     labelText: '连接密钥',
                     border: InputBorder.none,
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        _obscure ? Icons.visibility_off : Icons.visibility,
-                        color: YamabikoColors.green,
-                        size: 20,
-                      ),
-                      onPressed: () => setState(() => _obscure = !_obscure),
-                    ),
                   ),
                 ),
               ],

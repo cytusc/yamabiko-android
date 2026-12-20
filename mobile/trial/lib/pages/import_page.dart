@@ -178,8 +178,9 @@ class _ImportNodePageState extends State<ImportNodePage> {
                   controller: _link,
                   maxLines: 4,
                   minLines: 3,
+                  keyboardType: TextInputType.text,
                   autocorrect: false,
-                  enableSuggestions: false,
+                  enableSuggestions: true,
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     border: InputBorder.none,

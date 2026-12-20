@@ -21,7 +21,16 @@ void main() {
       final r = NameRule.parse('domain-suffix,example.org,reject')!;
       expect(r.kind, 'suffix');
       expect(r.verdict, 'block');
-      expect(NameRule.parse('cidr,1.0.0.0/8,direct'), isNull);
+      // IP 规则也是规则：mihomo 的 IP-CIDR 别名认作本地的 cidr
+      final cidr = NameRule.parse('ip-cidr,1.0.0.0/8,direct')!;
+      expect(cidr.kind, 'cidr');
+      expect(cidr.value, '1.0.0.0/8');
+      expect(cidr.isAddress, isTrue);
+      expect(NameRule.parse('cidr,1.0.0.0/8,block')!.line, 'cidr,1.0.0.0/8,block');
+      final regex = NameRule.parse('domain-regex,^ad[0-9]+,block')!;
+      expect(regex.kind, 'regex');
+      expect(NameRule.kinds.contains('regex'), isTrue);
+      expect(NameRule.kinds.contains('cidr'), isTrue);
       expect(NameRule.parse('nonsense'), isNull);
     });
 
@@ -51,6 +60,25 @@ void main() {
         NameRule.fromJson({'kind': 'suffix', 'value': ' ', 'verdict': 'proxy'}),
         isNull,
       );
+    });
+
+    test('default service rules are added once and keep user overrides', () {
+      final rules = withDefaultNameRules([
+        NameRule('suffix', 'openai.com', 'direct'),
+      ]);
+      expect(rules.where((r) => r.value == 'openai.com'), hasLength(1));
+      expect(
+        rules.firstWhere((r) => r.value == 'openai.com').verdict,
+        'direct',
+      );
+      expect(withDefaultNameRules(rules).length, rules.length);
+      for (final domain in kDefaultNameRuleDomains) {
+        expect(
+          rules.any((r) => r.kind == 'suffix' && r.value == domain),
+          isTrue,
+          reason: 'missing default rule for $domain',
+        );
+      }
     });
   });
 
@@ -212,6 +240,72 @@ void main() {
       final t = buildConfig(n, split: SplitMode.rule, lanes: {'work': 'JP'});
       expect(t, contains('exits = ['));
       expect(t, isNot(contains('[lanes]')));
+    });
+
+    test('a rule that targets a node gets a generated lane to it', () {
+      const jp = NodeConfig(
+        name: '东京 01',
+        server: '203.0.113.7:15300',
+        password: 'q',
+      );
+      final lane = nodeLaneName(jp.name);
+      expect(lane, matches(RegExp(r'^nd_[0-9a-f]{10}$')));
+      expect(isAutoLaneName(lane), isTrue);
+      expect(isAutoLaneName('work'), isFalse);
+      expect(nodeLaneName(jp.name), lane); // stable across builds
+      expect(nodeLaneName(n.name), isNot(lane));
+
+      final rules = [
+        NameRule('suffix', 'example.org', lane),
+        NameRule('domain', 'www.example.org', lane),
+      ];
+      final eff = effectiveLanes(rules: rules, lanes: const {}, nodes: [n, jp]);
+      expect(eff, {lane: '东京 01'});
+      final t = buildConfig(
+        n,
+        split: SplitMode.rule,
+        nameRules: rules,
+        lanes: const {},
+        nodes: [n, jp],
+      );
+      expect(t, contains('nodes = ['));
+      expect(t, contains('active = "HK"'));
+      expect(t, isNot(contains('exits =')));
+      expect(t, contains('[lanes]\n$lane = "东京 01"'));
+      expect(t, contains('suffix,example.org,$lane'));
+      expect(t, contains('domain,www.example.org,$lane'));
+
+      // 节点没了，生成的通道也不存在：规则不会指向不存在的通道
+      expect(
+        effectiveLanes(rules: rules, lanes: const {}, nodes: [n]),
+        isEmpty,
+      );
+      final kept = effectiveLanes(
+        rules: rules,
+        lanes: const {'work': 'HK'},
+        nodes: [n, jp],
+      );
+      expect(kept, {'work': 'HK', lane: '东京 01'});
+    });
+
+    test('regex and IP-CIDR rules go into route.rules as written', () {
+      final t = buildConfig(
+        n,
+        split: SplitMode.rule,
+        nameRules: [
+          NameRule('regex', r'^ad[0-9]+\.example', 'block'),
+          NameRule('cidr', '198.51.100.0/24', 'block'),
+          NameRule('cidr', '203.0.113.9/32', nodeLaneName('HK')),
+        ],
+        nodes: [n],
+      );
+      expect(
+        t,
+        contains(
+          'rules = ["regex,^ad[0-9]+\\\\.example,block", "cidr,198.51.100.0/24,block", "cidr,203.0.113.9/32,${nodeLaneName('HK')}"]',
+        ),
+      );
+      expect(t, contains('nodes = ['));
     });
   });
 

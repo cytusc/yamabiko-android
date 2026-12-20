@@ -199,7 +199,7 @@ func validateYamabikoDoc(d *conf.Doc) error {
 	}
 	p := approute.NewPolicy(d.Strs("apps.direct"), d.Strs("apps.smart"), d.Strs("apps.proxy"))
 	addrRules, nameRuleLines := splitRules(d.Strs("route.rules"))
-	_, addrRules, err = splitLaneRules(addrRules, lanes) // those that name a lane are the lanes'
+	_, _, addrRules, err = splitLaneRules(addrRules, lanes) // those that name a lane or say block are the lanes'
 	if err != nil {
 		return err
 	}

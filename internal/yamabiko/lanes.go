@@ -114,24 +114,37 @@ type laneNet struct {
 	lane string
 }
 
-// splitLaneRules parts the rules about addresses into those that name a lane
-// and the rest, which are the per-application engine's.
-func splitLaneRules(addrRules []string, lanes map[string]string) (nets []laneNet, rest []string, err error) {
+// splitLaneRules parts the rules about addresses into those that name a lane,
+// those that say block (dropped at the adapter before anything else sees
+// them), and the rest, which are the per-application engine's.
+func splitLaneRules(addrRules []string, lanes map[string]string) (nets []laneNet, blocks []netip.Prefix, rest []string, err error) {
 	for _, line := range addrRules {
 		parts := strings.SplitN(line, ",", 3)
 		if len(parts) == 3 {
-			lane := strings.ToLower(strings.TrimSpace(parts[2]))
-			if _, ok := lanes[lane]; ok {
+			target := strings.ToLower(strings.TrimSpace(parts[2]))
+			_, isLane := lanes[target]
+			isBlock := target == "block" || target == "reject"
+			if isLane || isBlock {
 				switch strings.ToLower(strings.TrimSpace(parts[0])) {
 				case "cidr", "ip-cidr", "ip":
 				default:
-					return nil, nil, fmt.Errorf("route rule %q has invalid type %q", line, strings.TrimSpace(parts[0]))
+					if isLane {
+						return nil, nil, nil, fmt.Errorf("route rule %q has invalid type %q", line, strings.TrimSpace(parts[0]))
+					}
+					// A rule of another kind that says block is left for the
+					// engine to refuse, naming what it does not know.
+					rest = append(rest, line)
+					continue
 				}
 				pfx, perr := netip.ParsePrefix(strings.TrimSpace(parts[1]))
 				if perr != nil || !pfx.Addr().Is4() {
-					return nil, nil, fmt.Errorf("route rule %q has invalid IPv4 CIDR %q", line, strings.TrimSpace(parts[1]))
+					return nil, nil, nil, fmt.Errorf("route rule %q has invalid IPv4 CIDR %q", line, strings.TrimSpace(parts[1]))
 				}
-				nets = append(nets, laneNet{pfx.Masked(), lane})
+				if isLane {
+					nets = append(nets, laneNet{pfx.Masked(), target})
+				} else {
+					blocks = append(blocks, pfx.Masked())
+				}
 				continue
 			}
 		}
@@ -140,7 +153,7 @@ func splitLaneRules(addrRules []string, lanes map[string]string) (nets []laneNet
 	// The narrowest first: the first that holds an address is the one that
 	// names it most closely.
 	sort.SliceStable(nets, func(i, j int) bool { return nets[i].net.Bits() > nets[j].net.Bits() })
-	return nets, rest, nil
+	return nets, blocks, rest, nil
 }
 
 // laneOfNets is the lane the address rules give addr, "" for none.
@@ -156,8 +169,9 @@ func laneOfNets(nets []laneNet, addr netip.Addr) string {
 // laneRouting is which lane a packet, or a destination, goes by: the lane of
 // its name where the names desk knows one, or else of an address rule.
 type laneRouting struct {
-	desk *names.Desk // nil: names are not read (names.enabled = false)
-	nets []laneNet
+	desk   *names.Desk // nil: names are not read (names.enabled = false)
+	nets   []laneNet
+	blocks []netip.Prefix // address rules that say block
 }
 
 func (r *laneRouting) ofPacket(pkt []byte) string {
@@ -181,15 +195,42 @@ func (r *laneRouting) ofAddr(addr netip.Addr) string {
 	return laneOfNets(r.nets, addr)
 }
 
+// blockedAddr reports whether an address rule says block for addr.
+func (r *laneRouting) blockedAddr(addr netip.Addr) bool {
+	for _, p := range r.blocks {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// blockedPacket reports whether an address rule says block for the packet's
+// destination.
+func (r *laneRouting) blockedPacket(pkt []byte) bool {
+	return len(r.blocks) > 0 && len(pkt) >= 20 && pkt[0]>>4 == 4 &&
+		r.blockedAddr(netip.AddrFrom4([4]byte(pkt[16:20])))
+}
+
+// blockRouter drops what an address rule says block, before the direct
+// router can send it out and before the tunnel can carry it. It sits after
+// the names desk, so a blocked name still gets its NXDOMAIN answer.
+type blockRouter struct {
+	routing *laneRouting
+}
+
+func (b *blockRouter) RouteOutbound(pkt []byte) bool { return !b.routing.blockedPacket(pkt) }
+func (b *blockRouter) RouteInbound([]byte) bool      { return true }
+
 // laneRoutingOf reads a config's lanes and the address rules that name them.
 func laneRoutingOf(d *conf.Doc, desk *names.Desk) (lanes map[string]string, routing *laneRouting, err error) {
 	if lanes, err = lanesFromDoc(d); err != nil {
 		return nil, nil, err
 	}
 	addrRules, _ := splitRules(d.Strs("route.rules"))
-	nets, _, err := splitLaneRules(addrRules, lanes)
+	nets, blocks, _, err := splitLaneRules(addrRules, lanes)
 	if err != nil {
 		return nil, nil, err
 	}
-	return lanes, &laneRouting{desk: desk, nets: nets}, nil
+	return lanes, &laneRouting{desk: desk, nets: nets, blocks: blocks}, nil
 }

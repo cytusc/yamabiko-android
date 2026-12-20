@@ -13,6 +13,7 @@ import 'glass.dart';
 import 'pages/nodes_page.dart';
 import 'pages/run_page.dart';
 import 'pages/settings_page.dart';
+import 'pages/split_page.dart';
 import 'pages/traffic_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -183,6 +184,7 @@ class _MainShellState extends State<MainShell> {
   // rebuilds only the page on screen.
   static const List<Widget> _tabs = [
     ContentWidth(child: RunPage()),
+    ContentWidth(child: SplitPage(embedded: true)),
     ContentWidth(child: TrafficPage()),
     ContentWidth(child: NodesPage()),
     ContentWidth(child: SettingsPage()),
@@ -243,6 +245,10 @@ class _MainShellState extends State<MainShell> {
                     NavigationDestination(
                       icon: Icon(Icons.grid_view_rounded),
                       label: '仪表盘',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.alt_route),
+                      label: '分流',
                     ),
                     NavigationDestination(
                       icon: Icon(Icons.show_chart),

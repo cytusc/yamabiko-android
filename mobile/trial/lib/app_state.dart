@@ -301,6 +301,11 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       lanes = {};
     }
+    // A rule that named a node directly (or a lane since removed) keeps its
+    // target only while that node / lane still exists; anything else falls
+    // back to the tunnel's default rather than making the core refuse the
+    // whole config.
+    _pruneRuleTargets();
     subUrl = sp.getString('subUrl') ?? '';
     subNodes = sp.getStringList('subNodes') ?? [];
     subUpdated = sp.getString('subUpdated') ?? '';
@@ -477,7 +482,26 @@ class AppState extends ChangeNotifier {
 
   Future<void> updateNode(int index, NodeConfig n) async {
     if (index < 0 || index >= nodes.length) return;
+    final old = nodes[index];
     nodes[index] = n;
+    if (old.name != n.name && !nodes.any((e) => e.name == old.name)) {
+      // A renamed node keeps the lanes and the rule targets that named it:
+      // user lanes follow the new name, node-target rules move to its new
+      // generated lane.
+      final from = nodeLaneName(old.name);
+      final to = nodeLaneName(n.name);
+      lanes = {
+        for (final e in lanes.entries)
+          e.key: e.value == old.name ? n.name : e.value,
+      };
+      nameRules = [
+        for (final r in nameRules)
+          if (!r.isList && r.verdict == from)
+            NameRule(r.kind, r.value, to)
+          else
+            r,
+      ];
+    }
     await _persist();
     notifyListeners();
     if (index == activeIndex && conn == ConnState.connected) restart();
@@ -485,12 +509,49 @@ class AppState extends ChangeNotifier {
 
   Future<void> removeNode(int index) async {
     if (index < 0 || index >= nodes.length) return;
-    nodes.removeAt(index);
+    final old = nodes.removeAt(index);
+    if (!nodes.any((n) => n.name == old.name)) {
+      // Lanes set to the node are gone with it, and rules that went by the
+      // node or one of those lanes fall back to the default tunnel.
+      final dead = <String>{
+        nodeLaneName(old.name),
+        for (final e in lanes.entries)
+          if (e.value == old.name) e.key,
+      };
+      lanes = {
+        for (final e in lanes.entries)
+          if (e.value != old.name) e.key: e.value,
+      };
+      nameRules = [
+        for (final r in nameRules)
+          if (!r.isList && dead.contains(r.verdict))
+            NameRule(r.kind, r.value, 'proxy')
+          else
+            r,
+      ];
+    }
     if (activeIndex >= nodes.length) {
       activeIndex = nodes.isEmpty ? 0 : nodes.length - 1;
     }
     await _persist();
     notifyListeners();
+  }
+
+  /// Rewrites rule targets that no longer resolve (a node that was removed or
+  /// replaced, a lane that was deleted) to the default tunnel.
+  void _pruneRuleTargets() {
+    final known = <String>{
+      ...NameRule.verdicts,
+      ...lanes.keys,
+      for (final n in nodes) nodeLaneName(n.name),
+    };
+    nameRules = [
+      for (final r in nameRules)
+        if (r.isList || known.contains(r.verdict))
+          r
+        else
+          NameRule(r.kind, r.value, 'proxy'),
+    ];
   }
 
   void setActive(int index) {
@@ -751,10 +812,10 @@ class AppState extends ChangeNotifier {
   Future<void> _syncPackRules() async {
     final dir = await YamabikoCore.filesDir();
     if (dir.isEmpty) return;
-    final manual = [
+    final manual = withDefaultNameRules([
       for (final r in nameRules)
         if (!r.isList) r,
-    ];
+    ]);
     final want = <NameRule>[
       for (final l in kRuleLists)
         if (File('$dir/lists/${l.file}').existsSync())
@@ -816,10 +877,46 @@ class AppState extends ChangeNotifier {
   Future<void> removeLane(String lane) async {
     if (!lanes.containsKey(lane)) return;
     lanes = {...lanes}..remove(lane);
+    var changed = false;
+    final next = <NameRule>[];
+    for (final r in nameRules) {
+      if (!r.isList && r.verdict == lane) {
+        next.add(NameRule(r.kind, r.value, 'proxy'));
+        changed = true;
+      } else {
+        next.add(r);
+      }
+    }
+    if (changed) nameRules = next;
     await _persist();
     notifyListeners();
     if (conn == ConnState.connected) restart();
   }
+
+  // ------------------------------------------------------------ 分流: 走向
+
+  /// The lanes the config will have: the user's own lanes plus a generated
+  /// lane for every node a rule targets directly.
+  Map<String, String> get allLanes =>
+      effectiveLanes(rules: nameRules, lanes: lanes, nodes: nodes);
+
+  /// A rule's target in words: direct / the default tunnel / block / a named
+  /// node, or a lane the user made by hand.
+  String targetLabel(String verdict) {
+    if (verdict == 'direct') return '直连';
+    if (verdict == 'proxy') return '默认隧道';
+    if (verdict == 'block') return '拦截';
+    final node = allLanes[verdict];
+    if (node == null) return '未知走向';
+    if (isAutoLaneName(verdict) && !lanes.containsKey(verdict)) {
+      return '节点 $node';
+    }
+    return '通道 $verdict → $node';
+  }
+
+  /// Whether verdict sends a rule by a node the user named directly.
+  bool isNodeTarget(String verdict) =>
+      isAutoLaneName(verdict) && !lanes.containsKey(verdict);
 
   /// POST /switch?exit=NODE&lane=LANE — moves one lane to another node while
   /// the tunnel runs (the new node is reached beside the one in use). Returns
@@ -900,6 +997,7 @@ class AppState extends ChangeNotifier {
         if (!oldNames.contains(n.name)) n,
       ...fresh,
     ];
+    _pruneRuleTargets();
     if (nodes.length > 0 && activeIndex >= nodes.length) activeIndex = 0;
     subNodes = fresh.map((n) => n.name).toList();
     subUrl = u;
@@ -988,9 +1086,10 @@ class AppState extends ChangeNotifier {
   /// SwitchTo is make-before-break: the TUN and routes never drop).
   void _startHop(NodeConfig node) {
     _stopHop();
-    // With lanes the config lists the nodes themselves (the exits' spread is
-    // not there to switch between), so there is nothing to hop over.
-    if (lanes.isNotEmpty) return;
+    // With lanes (a rule that names a node counts) the config lists the nodes
+    // themselves (the exits' spread is not there to switch between), so there
+    // is nothing to hop over.
+    if (allLanes.isNotEmpty) return;
     _hopNames = hopExitNames(node);
     _hopIndex = 0;
     if (_hopNames.length < 2) return;

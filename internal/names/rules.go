@@ -9,6 +9,7 @@ import (
 	"hash"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -59,13 +60,15 @@ type Rule struct {
 
 // Rules decides names. The most specific rule wins, whatever order they were
 // written in: a rule for the name itself, then the rule for the longest suffix
-// of it, then the first keyword it contains. Between a rule written out and an
-// entry of a list for the same name, the rule written out wins.
+// of it, then the first keyword it contains, then the first regex that matches
+// it. Between a rule written out and an entry of a list for the same name, the
+// rule written out wins.
 type Rules struct {
 	lanes    map[string]bool // the lanes a rule may name
 	exact    map[string]*Rule
 	suffix   map[string]*Rule
 	keywords []keywordRule
+	regexes  []regexRule
 	explicit map[string]bool // exact and suffix keys set by a rule written out
 	count    int
 	direct   int       // how many of them say direct
@@ -74,6 +77,11 @@ type Rules struct {
 
 type keywordRule struct {
 	word string
+	rule *Rule
+}
+
+type regexRule struct {
+	re   *regexp.Regexp
 	rule *Rule
 }
 
@@ -161,7 +169,8 @@ func validName(s string) bool {
 // rule about names (as against one about addresses).
 func IsNameRule(kind string) bool {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "domain", "full", "suffix", "domain-suffix", "keyword", "domain-keyword", "list":
+	case "domain", "full", "suffix", "domain-suffix", "keyword", "domain-keyword",
+		"regex", "domain-regex", "regexp", "list":
 		return true
 	}
 	return false
@@ -172,6 +181,7 @@ func IsNameRule(kind string) bool {
 //	domain,www.example.com,direct    the name itself
 //	suffix,example.com,proxy         the name and everything under it
 //	keyword,tracker,block            any name with the word in it
+//	regex,^ad[0-9]+\.example,block   any name the expression matches
 //	list,china.txt,direct            every name in a file, each as a suffix
 //	suffix,example.org,work          through the tunnel, by the lane "work"
 //
@@ -212,6 +222,21 @@ func (r *Rules) Add(line, dir string) error {
 			return fmt.Errorf("rule %q: a keyword is a run of characters without spaces", line)
 		}
 		r.keywords = append(r.keywords, keywordRule{word, &Rule{verdict, text, lane}})
+		r.count++
+		if verdict == Direct {
+			r.direct++
+		}
+	case "regex", "domain-regex", "regexp":
+		if value == "" {
+			return fmt.Errorf("rule %q: a regex is a pattern to match a name with", line)
+		}
+		// The name matched is lower-cased; (?i) makes a pattern written in
+		// either case match it the way the writer expected.
+		re, err := regexp.Compile("(?i)" + value)
+		if err != nil {
+			return fmt.Errorf("rule %q: %v", line, err)
+		}
+		r.regexes = append(r.regexes, regexRule{re, &Rule{verdict, text, lane}})
 		r.count++
 		if verdict == Direct {
 			r.direct++
@@ -302,6 +327,11 @@ func (r *Rules) Match(name string) (Verdict, *Rule) {
 	for _, k := range r.keywords {
 		if strings.Contains(name, k.word) {
 			return k.rule.Verdict, k.rule
+		}
+	}
+	for _, x := range r.regexes {
+		if x.re.MatchString(name) {
+			return x.rule.Verdict, x.rule
 		}
 	}
 	return None, nil

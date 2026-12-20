@@ -1,9 +1,10 @@
-// Yamabiko Android client — the 分流 (split) page: the names desk's rules
-// (domain → direct / tunnel / block / lane), the lanes (a rule's own exit)
-// and the live connections the ledger counts.
+// Yamabiko Android client — the 分流 (split) page: the routing rules (name and
+// address rules → direct / default tunnel / block / a node of their own, the
+// mihomo way), the lanes (each a rule's own exit) and the live connections
+// the ledger counts.
 //
-// The Windows panel has these as three pages (Names, Lanes on Service,
-// Connections). On a phone they sit behind one tab, a segment each.
+// It is a tab of the main shell (to the right of 仪表盘) and can still be
+// pushed from 设置, where it gets an AppBar with a back button.
 
 import 'package:flutter/material.dart';
 
@@ -13,7 +14,10 @@ import '../theme.dart';
 import '../widgets.dart';
 
 class SplitPage extends StatefulWidget {
-  const SplitPage({super.key});
+  /// True when the page is one of the shell's tabs (PageHeader instead of an
+  /// AppBar).
+  final bool embedded;
+  const SplitPage({super.key, this.embedded = false});
 
   @override
   State<SplitPage> createState() => _SplitPageState();
@@ -27,27 +31,40 @@ class _SplitPageState extends State<SplitPage> {
     return LiveBuilder(
       listenable: AppState.instance,
       builder: (context, _) {
-        return Scaffold(
-          appBar: AppBar(title: const Text('分流')),
-          body: Column(
+        final body = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, widget.embedded ? 2 : 10, 16, 8),
+              child: SegmentedControl<int>(
+                values: const [0, 1, 2],
+                labels: const ['规则', '通道', '连接'],
+                value: _tab,
+                onChanged: (v) => setState(() => _tab = v),
+              ),
+            ),
+            Expanded(
+              child: switch (_tab) {
+                0 => const _NamesView(),
+                1 => const _LanesView(),
+                _ => const _ConnectionsView(),
+              },
+            ),
+          ],
+        );
+        if (!widget.embedded) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('分流')),
+            body: body,
+          );
+        }
+        return SafeArea(
+          bottom: false,
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
-                child: SegmentedControl<int>(
-                  values: const [0, 1, 2],
-                  labels: const ['域名', '通道', '连接'],
-                  value: _tab,
-                  onChanged: (v) => setState(() => _tab = v),
-                ),
-              ),
-              Expanded(
-                child: switch (_tab) {
-                  0 => const _NamesView(),
-                  1 => const _LanesView(),
-                  _ => const _ConnectionsView(),
-                },
-              ),
+              const PageHeader(title: '分流'),
+              Expanded(child: body),
             ],
           ),
         );
@@ -56,17 +73,83 @@ class _SplitPageState extends State<SplitPage> {
   }
 }
 
-// --------------------------------------------------------------- 域名 (names)
+// --------------------------------------------------------------- 规则 (rules)
 
 /// The verdicts a rule may give, in words.
 String nameVerdictLabel(String verdict) => switch (verdict) {
   'direct' => '直连',
   'domestic' => '直连·自动',
-  'proxy' => '隧道',
+  'proxy' => '默认隧道',
   'foreign' => '隧道·自动',
   'block' => '拦截',
   _ => '按地址',
 };
+
+/// A rule kind's short tag, e.g. 后缀 / 关键词 / IP 段.
+String ruleKindLabel(String kind) => switch (kind) {
+  'suffix' => '后缀',
+  'domain' => '域名',
+  'keyword' => '关键词',
+  'regex' => '正则',
+  'cidr' => 'IP 段',
+  'list' => '列表',
+  _ => kind,
+};
+
+/// The kinds offered in the rule editor, named after their mihomo rules.
+const _kKindTitles = <String, String>{
+  'suffix': '域名后缀 · DOMAIN-SUFFIX',
+  'domain': '完整域名 · DOMAIN',
+  'keyword': '关键词 · DOMAIN-KEYWORD',
+  'regex': '正则 · DOMAIN-REGEX',
+  'cidr': 'IP 段 · IP-CIDR',
+};
+
+const _kKindHints = <String, String>{
+  'suffix': 'example.com（它和所有子域名）',
+  'domain': 'www.example.com（只此一个）',
+  'keyword': 'ads（名字里含这个词）',
+  'regex': r'^ad[0-9]+\.example',
+  'cidr': '1.2.3.0/24 或单个 IPv4',
+};
+
+/// Normalizes what was typed for an IP 段 rule to an IPv4 CIDR; returns the
+/// reason in the second place when it is not one. A bare IPv4 address is a
+/// /32 host rule.
+(String?, String?) _normalizeCidr(String raw) {
+  var v = raw.trim();
+  if (v.isEmpty) return (null, '请输入 IPv4 网段，如 1.2.3.0/24');
+  var bits = 32;
+  final slash = v.indexOf('/');
+  if (slash >= 0) {
+    final b = int.tryParse(v.substring(slash + 1));
+    if (b == null) return (null, '掩码位数应在 0-32');
+    bits = b;
+    v = v.substring(0, slash);
+  }
+  final octets = v.split('.');
+  if (octets.length != 4) return (null, 'IPv4 网段格式如 1.2.3.0/24');
+  final parts = <int>[];
+  for (final o in octets) {
+    final n = o.isEmpty ? null : int.tryParse(o);
+    if (n == null || n < 0 || n > 255) {
+      return (null, 'IPv4 地址每段应在 0-255');
+    }
+    parts.add(n);
+  }
+  if (bits < 0 || bits > 32) return (null, '掩码位数应在 0-32');
+  return ('${parts.join('.')}/$bits', null);
+}
+
+/// The colour a rule's target is shown in.
+Color _targetColor(BuildContext context, AppState s, String verdict) {
+  if (verdict == 'direct') return YamabikoColors.green;
+  if (verdict == 'block') return YamabikoColors.red;
+  if (verdict == 'proxy') return YamabikoColors.orange;
+  return s.allLanes.containsKey(verdict)
+      ? YamabikoColors.orange
+      : YamabikoColors.muted(context);
+}
 
 /// Why a verdict was reached, in words.
 String nameReasonLabel(String verdict, String by) {
@@ -152,11 +235,20 @@ class _NamesViewState extends State<_NamesView> {
 
   Future<void> _editRule([int? index]) async {
     final s = AppState.instance;
-    final lanes = s.lanes.keys.toList();
-    final verdicts = <String>[...NameRule.verdicts, ...lanes];
     var kind = index == null ? 'suffix' : s.nameRules[index].kind;
-    var verdict = index == null ? 'proxy' : s.nameRules[index].verdict;
-    if (!verdicts.contains(verdict)) verdict = 'proxy';
+    if (!NameRule.kinds.contains(kind)) kind = 'suffix';
+
+    // What the 走向 picker shows for a rule's verdict: direct / proxy / block,
+    // a node the user picks by index (stored as its generated lane), or one
+    // of the lanes made by hand.
+    String targetFor(String verdict) {
+      if (NameRule.verdicts.contains(verdict)) return verdict;
+      if (s.lanes.containsKey(verdict)) return 'lane:$verdict';
+      final i = s.nodes.indexWhere((n) => nodeLaneName(n.name) == verdict);
+      return i >= 0 ? 'node:$i' : 'proxy';
+    }
+
+    var target = targetFor(index == null ? 'proxy' : s.nameRules[index].verdict);
     final valueCtrl = TextEditingController(
       text: index == null ? '' : s.nameRules[index].value,
     );
@@ -166,61 +258,93 @@ class _NamesViewState extends State<_NamesView> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: Text(index == null ? '添加域名规则' : '编辑域名规则'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SegmentedControl<String>(
-                values: NameRule.kinds,
-                labels: const ['后缀', '精确', '关键词'],
-                value: kind,
-                onChanged: (v) => setLocal(() => kind = v),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: valueCtrl,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(
-                  hintText: 'example.com',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: verdict,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                  labelText: '走向',
-                ),
-                items: [
-                  for (final v in verdicts)
-                    DropdownMenuItem(
-                      value: v,
-                      child: Text(
-                        NameRule.verdicts.contains(v)
-                            ? nameVerdictLabel(v)
-                            : '通道 $v',
+          title: Text(index == null ? '添加规则' : '编辑规则'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: kind,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                    labelText: '规则类型',
+                  ),
+                  items: [
+                    for (final k in NameRule.kinds)
+                      DropdownMenuItem(
+                        value: k,
+                        child: Text(
+                          _kKindTitles[k] ?? k,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                ],
-                onChanged: (v) => setLocal(() => verdict = v ?? verdict),
-              ),
-              if (error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  error!,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: YamabikoColors.red,
+                  ],
+                  onChanged: (v) => setLocal(() {
+                    kind = v ?? kind;
+                    error = null;
+                  }),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: valueCtrl,
+                  keyboardType: TextInputType.text,
+                  autocorrect: false,
+                  enableSuggestions: true,
+                  decoration: InputDecoration(
+                    hintText: _kKindHints[kind],
+                    border: const OutlineInputBorder(),
+                    isDense: true,
                   ),
                 ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: target,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                    labelText: '走向',
+                  ),
+                  items: [
+                    for (final v in NameRule.verdicts)
+                      DropdownMenuItem(
+                        value: v,
+                        child: Text(nameVerdictLabel(v)),
+                      ),
+                    for (var i = 0; i < s.nodes.length; i++)
+                      DropdownMenuItem(
+                        value: 'node:$i',
+                        child: Text(
+                          '节点 ${s.nodes[i].name}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    for (final lane in s.lanes.keys.toList()..sort())
+                      DropdownMenuItem(
+                        value: 'lane:$lane',
+                        child: Text(
+                          '通道 $lane → ${s.lanes[lane]}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => setLocal(() => target = v ?? target),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    error!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: YamabikoColors.red,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
           actions: [
             TextButton(
@@ -229,17 +353,33 @@ class _NamesViewState extends State<_NamesView> {
             ),
             TextButton(
               onPressed: () {
-                final value = valueCtrl.text.trim();
+                var v = valueCtrl.text.trim();
                 String? err;
-                if (value.isEmpty) {
-                  err = '请输入域名或关键词';
-                } else if (value.contains(',') || value.contains(' ')) {
-                  err = '不能包含逗号或空格';
+                if (v.isEmpty) {
+                  err = '请输入规则内容';
+                } else if (v.contains(',')) {
+                  err = '不能包含逗号';
+                } else if (kind == 'cidr') {
+                  final (norm, why) = _normalizeCidr(v);
+                  if (norm == null) {
+                    err = why;
+                  } else {
+                    v = norm;
+                  }
+                } else if (v.contains(RegExp(r'\s'))) {
+                  err = '不能包含空格';
+                } else if (kind == 'regex') {
+                  try {
+                    RegExp(v);
+                  } catch (_) {
+                    err = '正则表达式写法不对';
+                  }
                 }
                 if (err != null) {
                   setLocal(() => error = err);
                   return;
                 }
+                valueCtrl.text = v;
                 Navigator.of(ctx).pop(true);
               },
               child: const Text('保存'),
@@ -252,8 +392,19 @@ class _NamesViewState extends State<_NamesView> {
       valueCtrl.dispose();
       return;
     }
-    final rule = NameRule(kind, valueCtrl.text.trim(), verdict);
+    final value = valueCtrl.text.trim();
     valueCtrl.dispose();
+    String verdict;
+    if (target.startsWith('node:')) {
+      final i = int.tryParse(target.substring(5)) ?? -1;
+      if (i < 0 || i >= s.nodes.length) return;
+      verdict = nodeLaneName(s.nodes[i].name);
+    } else if (target.startsWith('lane:')) {
+      verdict = target.substring(5);
+    } else {
+      verdict = target;
+    }
+    final rule = NameRule(kind, value, verdict);
     final list = [...s.nameRules];
     if (index == null) {
       list.add(rule);
@@ -311,8 +462,9 @@ class _NamesViewState extends State<_NamesView> {
                 children: [
                   TextField(
                     controller: _try,
+                    keyboardType: TextInputType.text,
                     autocorrect: false,
-                    enableSuggestions: false,
+                    enableSuggestions: true,
                     textInputAction: TextInputAction.search,
                     onSubmitted: (_) => _doTry(),
                     decoration: const InputDecoration(
@@ -469,7 +621,7 @@ class _NamesViewState extends State<_NamesView> {
                 children: [
                   Expanded(
                     child: Text(
-                      '域名规则（${manual.length}）',
+                      '规则（${manual.length}）',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -488,7 +640,7 @@ class _NamesViewState extends State<_NamesView> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(22, 2, 22, 0),
                 child: Text(
-                  '还没有手写规则：没命中规则包的域名交给探测决定（国内直连 / 国外走隧道）。加一条规则可以固定某个域名的走向。',
+                  '每条规则自己选走向：直连、默认隧道、拦截，或直接指定某个节点（如 节点 东京）。域名可按后缀、完整域名、关键词、正则匹配；IP 段按目标地址匹配。域名匹配优先级：完整域名 > 最长后缀 > 关键词 > 正则，手写规则优先于规则包。',
                   style: TextStyle(
                     fontSize: 12,
                     color: YamabikoColors.muted(context),
@@ -512,7 +664,7 @@ class _NamesViewState extends State<_NamesView> {
                         onTap: () => _editRule(manual[i].$1),
                         title: Row(
                           children: [
-                            FeatureTag(manual[i].$2.kind),
+                            FeatureTag(ruleKindLabel(manual[i].$2.kind)),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -527,12 +679,14 @@ class _NamesViewState extends State<_NamesView> {
                           ],
                         ),
                         subtitle: Text(
-                          NameRule.verdicts.contains(manual[i].$2.verdict)
-                              ? nameVerdictLabel(manual[i].$2.verdict)
-                              : '通道 ${manual[i].$2.verdict}',
+                          s.targetLabel(manual[i].$2.verdict),
                           style: TextStyle(
                             fontSize: 12,
-                            color: _verdictColor(context, manual[i].$2.verdict),
+                            color: _targetColor(
+                              context,
+                              s,
+                              manual[i].$2.verdict,
+                            ),
                           ),
                         ),
                         trailing: IconButton(
@@ -651,7 +805,8 @@ class _NamesViewState extends State<_NamesView> {
                                     [
                                       nameVerdictLabel(d.verdict),
                                       nameReasonLabel(d.verdict, d.by),
-                                      if (d.lane.isNotEmpty) '通道 ${d.lane}',
+                                      if (d.lane.isNotEmpty)
+                                        s.targetLabel(d.lane),
                                       if (d.count > 1) '×${d.count}',
                                     ].join(' · '),
                                     style: TextStyle(
@@ -724,8 +879,9 @@ class _LanesView extends StatelessWidget {
             children: [
               TextField(
                 controller: nameCtrl,
+                keyboardType: TextInputType.text,
                 autocorrect: false,
-                enableSuggestions: false,
+                enableSuggestions: true,
                 decoration: const InputDecoration(
                   border: OutlineInputBorder(),
                   isDense: true,
@@ -786,6 +942,10 @@ class _LanesView extends StatelessWidget {
                 }
                 if (s.lanes.containsKey(name)) {
                   setLocal(() => error = '已有同名通道');
+                  return;
+                }
+                if (isAutoLaneName(name)) {
+                  setLocal(() => error = 'nd_ 开头的名字留给规则里直接选节点生成的通道');
                   return;
                 }
                 Navigator.of(ctx).pop(true);
@@ -852,14 +1012,21 @@ class _LanesView extends StatelessWidget {
       builder: (context, _) {
         final s = AppState.instance;
         final live = {for (final l in s.lanesLive) l.name: l};
-        final names = s.lanes.keys.toList()..sort();
+        final own = s.lanes.keys.toList()..sort();
+        // Lanes generated for rules that target a node directly are shown
+        // read-only: they follow the rule and the node list, not this tab.
+        final all = s.allLanes;
+        final auto = [
+          for (final k in all.keys)
+            if (!s.lanes.containsKey(k) && isAutoLaneName(k)) k,
+        ]..sort((a, b) => (all[a] ?? '').compareTo(all[b] ?? ''));
         return ListView(
           padding: const EdgeInsets.only(bottom: 28),
           children: [
             Padding(
-              padding: EdgeInsets.fromLTRB(22, 2, 22, 8),
+              padding: const EdgeInsets.fromLTRB(22, 2, 22, 8),
               child: Text(
-                '通道（lanes）给一部分域名指定单独出口：规则走到某条通道时，它那条路走通道设定的节点，其余照旧走当前节点。开着通道时不启用端口跳跃。',
+                '通道（lanes）给一组规则指定单独出口：规则走到某条通道时，走通道设定的节点，其余照旧走当前节点。在规则里直接选节点会自动生成「节点出口」，无需手工新建。开着通道时不启用端口跳跃。',
                 style: TextStyle(
                   fontSize: 12,
                   color: YamabikoColors.muted(context),
@@ -873,7 +1040,7 @@ class _LanesView extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      '通道（${names.length}）',
+                      '自建通道（${own.length}）',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -888,11 +1055,11 @@ class _LanesView extends StatelessWidget {
                 ],
               ),
             ),
-            if (names.isEmpty)
+            if (own.isEmpty)
               Padding(
-                padding: EdgeInsets.fromLTRB(22, 2, 22, 0),
+                padding: const EdgeInsets.fromLTRB(22, 2, 22, 0),
                 child: Text(
-                  '还没有通道。',
+                  '还没有自建通道。一般直接在上方「规则」里选节点即可。',
                   style: TextStyle(
                     fontSize: 12,
                     color: YamabikoColors.muted(context),
@@ -904,20 +1071,50 @@ class _LanesView extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 2),
                 child: Column(
                   children: [
-                    for (var i = 0; i < names.length; i++) ...[
+                    for (var i = 0; i < own.length; i++) ...[
                       if (i > 0)
                         const Divider(height: 1, indent: 16, endIndent: 16),
                       _LaneRow(
-                        lane: names[i],
-                        node: s.lanes[names[i]] ?? '',
-                        live: live[names[i]],
-                        onTap: () => _pickNode(context, names[i]),
-                        onDelete: () => s.removeLane(names[i]),
+                        lane: own[i],
+                        node: s.lanes[own[i]] ?? '',
+                        live: live[own[i]],
+                        onTap: () => _pickNode(context, own[i]),
+                        onDelete: () => s.removeLane(own[i]),
                       ),
                     ],
                   ],
                 ),
               ),
+            if (auto.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 14, 12, 4),
+                child: Text(
+                  '节点出口（自动 · ${auto.length}）',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: YamabikoColors.muted(context),
+                  ),
+                ),
+              ),
+              AppCard(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < auto.length; i++) ...[
+                      if (i > 0)
+                        const Divider(height: 1, indent: 16, endIndent: 16),
+                      _LaneRow(
+                        lane: auto[i],
+                        node: all[auto[i]] ?? '',
+                        live: live[auto[i]],
+                        auto: true,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ],
         );
       },
@@ -929,15 +1126,17 @@ class _LaneRow extends StatelessWidget {
   final String lane;
   final String node;
   final LaneView? live;
-  final VoidCallback onTap;
-  final VoidCallback onDelete;
+  final bool auto;
+  final VoidCallback? onTap;
+  final VoidCallback? onDelete;
 
   const _LaneRow({
     required this.lane,
     required this.node,
     required this.live,
-    required this.onTap,
-    required this.onDelete,
+    this.auto = false,
+    this.onTap,
+    this.onDelete,
   });
 
   @override
@@ -964,28 +1163,54 @@ class _LaneRow extends StatelessWidget {
       dense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14),
       onTap: onTap,
-      title: Row(
-        children: [
-          Text(
-            lane,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(width: 8),
-          Icon(
-            Icons.arrow_forward,
-            size: 14,
-            color: YamabikoColors.muted(context),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              node,
-              style: const TextStyle(fontSize: 14),
-              overflow: TextOverflow.ellipsis,
+      title: auto
+          ? Row(
+              children: [
+                Icon(
+                  Icons.alt_route,
+                  size: 15,
+                  color: YamabikoColors.muted(context),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    node,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const FeatureTag('自动'),
+              ],
+            )
+          : Row(
+              children: [
+                Text(
+                  lane,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.arrow_forward,
+                  size: 14,
+                  color: YamabikoColors.muted(context),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    node,
+                    style: const TextStyle(fontSize: 14),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
       subtitle: Text(
         status,
         style: TextStyle(
@@ -995,11 +1220,17 @@ class _LaneRow extends StatelessWidget {
               : YamabikoColors.muted(context),
         ),
       ),
-      trailing: IconButton(
-        tooltip: '删除通道',
-        icon: Icon(Icons.close, size: 18, color: YamabikoColors.muted(context)),
-        onPressed: onDelete,
-      ),
+      trailing: onDelete == null
+          ? null
+          : IconButton(
+              tooltip: '删除通道',
+              icon: Icon(
+                Icons.close,
+                size: 18,
+                color: YamabikoColors.muted(context),
+              ),
+              onPressed: onDelete,
+            ),
     );
   }
 }

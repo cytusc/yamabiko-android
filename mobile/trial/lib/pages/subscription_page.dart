@@ -111,8 +111,8 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                 child: TextField(
                   controller: _url,
                   autocorrect: false,
-                  enableSuggestions: false,
-                  keyboardType: TextInputType.url,
+                  enableSuggestions: true,
+                  keyboardType: TextInputType.text,
                   decoration: const InputDecoration(
                     border: InputBorder.none,
                     hintText: 'https://…',

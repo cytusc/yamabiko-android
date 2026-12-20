@@ -67,8 +67,12 @@ List<String> hopExitNames(NodeConfig node, {int spread = kHopSpread}) {
 /// of its own; [SplitMode.global] tunnels everything.
 ///
 /// [nameRules] go into `route.rules`: the names desk decides each name at its
-/// DNS question. [lanes] (lane name → node name) need the `nodes` list: every
-/// node as a tsubasa:// link and `active` naming the one in use — a lane can
+/// DNS question and an address rule does the same for its destination range.
+/// A rule may name a verdict (direct / proxy / block), a lane of [lanes], or
+/// a node directly — the app writes that as a generated lane ([nodeLaneName]),
+/// and [effectiveLanes] adds it to the table below.
+/// [lanes] (lane name → node name) need the `nodes` list: every node as a
+/// tsubasa:// link and `active` naming the one in use — a lane can
 /// only name a node, not an exit. With lanes the node is used as it is:
 /// 端口跳跃 spreads one node over several exit names, which a lane cannot name.
 String buildConfig(
@@ -80,7 +84,12 @@ String buildConfig(
   Map<String, String> lanes = const {},
   List<NodeConfig> nodes = const [],
 }) {
-  final useLanes = lanes.isNotEmpty && nodes.isNotEmpty;
+  final lanesAtWork = effectiveLanes(
+    rules: nameRules,
+    lanes: lanes,
+    nodes: nodes,
+  );
+  final useLanes = lanesAtWork.isNotEmpty && nodes.isNotEmpty;
   final exits = exitPort != null
       ? <(String, String)>[(node.name, node.serverAt(exitPort))]
       : exitList(node);
@@ -176,7 +185,7 @@ String buildConfig(
     b
       ..writeln('')
       ..writeln('[lanes]');
-    for (final e in lanes.entries) {
+    for (final e in lanesAtWork.entries) {
       b.writeln('${e.key} = "${_toml(e.value)}"');
     }
   }

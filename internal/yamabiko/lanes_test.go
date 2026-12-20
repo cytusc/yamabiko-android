@@ -7,11 +7,13 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/AFK-in-RL/tsubasa/conf"
 	"github.com/AFK-in-RL/tsubasa/relay"
 )
 
@@ -29,6 +31,67 @@ func tcpPktTo(dst string, sport uint16, flags byte) []byte {
 // way finish where they were; set to one that does not answer, it stays.
 // Lanes set to the same node share its client, and a client is stopped only
 // when no lane is set to it.
+func TestASplitRuleToBlockDropsTheDestination(t *testing.T) {
+	nets, blocks, rest, err := splitLaneRules([]string{
+		"cidr,198.51.100.0/24,block",
+		"IP-CIDR,203.0.113.9/32,reject",
+		"cidr,8.8.8.0/24,proxy",
+		"cidr,1.1.1.1/32,work",
+	}, map[string]string{"work": "osaka"})
+	if err != nil || len(nets) != 1 || len(blocks) != 2 || len(rest) != 1 {
+		t.Fatalf("splitLaneRules: nets=%v blocks=%v rest=%v err=%v", nets, blocks, rest, err)
+	}
+	r := &laneRouting{blocks: blocks}
+	br := &blockRouter{routing: r}
+	if br.RouteOutbound(tcpPktTo("198.51.100.7", 41000, 0x02)) {
+		t.Error("a packet to a blocked network was let through")
+	}
+	if br.RouteOutbound(tcpPktTo("203.0.113.9", 41001, 0x02)) {
+		t.Error("a packet to a blocked host was let through")
+	}
+	if !br.RouteOutbound(tcpPktTo("198.51.101.7", 41002, 0x02)) {
+		t.Error("a packet outside the blocked networks was dropped")
+	}
+	if r.blockedAddr(netip.MustParseAddr("203.0.113.10")) {
+		t.Error("an address outside every block rule was reported blocked")
+	}
+	if !r.blockedAddr(netip.MustParseAddr("203.0.113.9")) {
+		t.Error("the blocked host was not reported blocked")
+	}
+	for _, bad := range []string{"cidr,not-a-cidr,block", "cidr,2001:db8::/32,block"} {
+		if _, _, _, err := splitLaneRules([]string{bad}, nil); err == nil {
+			t.Errorf("splitLaneRules accepted %q", bad)
+		}
+	}
+}
+
+func TestValidateAcceptsABlockRouteRule(t *testing.T) {
+	doc, err := conf.Parse([]byte(`exits = ["a=192.0.2.1:9000"]
+password = "x"
+tun-addr = "10.9.0.2/24"
+[route]
+rules = ["cidr,198.51.100.0/24,block", "ip-cidr,203.0.113.9/32,reject", "regex,^ad[0-9]+\\.example,direct", "domain,blocked.example,block"]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateYamabikoDoc(doc); err != nil {
+		t.Fatalf("validateYamabikoDoc: %v", err)
+	}
+	bad, err := conf.Parse([]byte(`exits = ["a=192.0.2.1:9000"]
+password = "x"
+tun-addr = "10.9.0.2/24"
+[route]
+rules = ["cidr,not-a-cidr,block"]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateYamabikoDoc(bad); err == nil {
+		t.Fatal("a block rule with no valid CIDR was accepted")
+	}
+}
+
 func TestALaneGoesByItsOwnExitOrNotAtAll(t *testing.T) {
 	defer func(q, c time.Duration) { liveQuiet, liveRetireCheck = q, c }(liveQuiet, liveRetireCheck)
 	liveQuiet, liveRetireCheck = 300*time.Millisecond, 50*time.Millisecond
@@ -71,9 +134,9 @@ func TestALaneGoesByItsOwnExitOrNotAtAll(t *testing.T) {
 	}
 	const theirs = "203.0.113.5" // an address the rules send by the lane
 
-	nets, rest, err := splitLaneRules([]string{"cidr,203.0.113.0/24,work", "cidr,8.8.8.0/24,direct"}, map[string]string{"work": "osaka"})
-	if err != nil || len(nets) != 1 || len(rest) != 1 {
-		t.Fatalf("splitLaneRules: %v %v %v", nets, rest, err)
+	nets, blocks, rest, err := splitLaneRules([]string{"cidr,203.0.113.0/24,work", "cidr,8.8.8.0/24,direct", "ip-cidr,198.51.100.0/24,block"}, map[string]string{"work": "osaka"})
+	if err != nil || len(nets) != 1 || len(blocks) != 1 || len(rest) != 1 {
+		t.Fatalf("splitLaneRules: %v %v %v %v", nets, blocks, rest, err)
 	}
 	l.setLanes(map[string]string{"work": "osaka"}, &laneRouting{nets: nets})
 	mux.Place(l.place)

@@ -20,7 +20,7 @@ Changes are confined to the trial Flutter application under `mobile/trial/`,
   feeds it straight to the Go core's own adapter mode: `mobile.StartTunnel`
   with a `PacketFlow`, `mobile.Mobile.inputPacket` for the packets read from
   the descriptor).
-- `mobile/trial/lib/` — the UI rewritten into four tabs (仪表盘 / 流量 / 代理 / 设置 since 2.8.0; 运行 / 节点 / 设置 at first):
+- `mobile/trial/lib/` — the UI rewritten into five tabs (仪表盘 / 分流 / 流量 / 代理 / 设置 since 2.10.0; four tabs 仪表盘 / 流量 / 代理 / 设置 since 2.8.0; 运行 / 节点 / 设置 at first):
   `app_state.dart`, `config.dart`, `models.dart`, `widgets.dart`,
   `pages/{run_page,nodes_page,settings_page}.dart`; `main.dart` rewritten.
   The previous single-screen iOS trial files (`report.dart`, `strings.dart`)

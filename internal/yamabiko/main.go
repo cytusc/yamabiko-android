@@ -304,8 +304,8 @@ func Main() {
 	// TUN the default route, so that the lookup still resolves to it.
 	physIdx, physName := physicalInterface()
 	rulesRaw, _ := splitRules(doc.Strs("route.rules"))
-	lanes, _ := lanesFromDoc(doc)                    // validated at startup
-	_, rulesRaw, _ = splitLaneRules(rulesRaw, lanes) // the address rules that name a lane are not the engine's
+	lanes, _ := lanesFromDoc(doc)                                // validated at startup
+	_, blockNets, rulesRaw, _ := splitLaneRules(rulesRaw, lanes) // the address rules that name a lane or say block are not the engine's
 	if doc.Bool("apps.enabled", false) || len(rulesRaw) > 0 {
 		pol := approute.NewPolicy(doc.Strs("apps.direct"), doc.Strs("apps.smart"), doc.Strs("apps.proxy"))
 		if err := applyRules(pol, rulesRaw); err != nil {
@@ -437,6 +437,9 @@ func Main() {
 	routers := relay.Routers{}
 	if desk != nil {
 		routers = append(routers, desk)
+	}
+	if len(blockNets) > 0 {
+		routers = append(routers, &blockRouter{routing: &laneRouting{blocks: blockNets}})
 	}
 	if engine != nil {
 		routers = append(routers, engine)

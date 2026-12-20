@@ -85,7 +85,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             _Entry(
                               icon: Icons.alt_route,
                               title: '分流规则',
-                              subtitle: '域名规则 · 通道 · 实时连接',
+                              subtitle: '规则分流到节点 · 通道 · 实时连接',
                               onTap: () => _push(const SplitPage()),
                             ),
                             const Divider(height: 1, indent: 16, endIndent: 16),

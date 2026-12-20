@@ -371,6 +371,46 @@ func TestRulesMostSpecificWins(t *testing.T) {
 	}
 }
 
+func TestRulesRegex(t *testing.T) {
+	r := rules(t, "",
+		"regex,^ad[0-9]+\\.example,block",
+		"regex,^metrics\\.,direct",
+		"regex,foo,block",     // regexes are tried in the order written
+		"regex,foobar,direct", // never reached by a name the first matches
+		"keyword,tracker,proxy",
+		"suffix,keep.example,direct",
+	)
+	for name, want := range map[string]Verdict{
+		"ad12.example":        Block,
+		"AD7.Example":         Block, // the expression matches either case
+		"metrics.svc.local":   Direct,
+		"metrics.tracker.net": Proxy, // a keyword is more specific than a regex
+		"mytracker.net":       Proxy,
+		"keep.example":        Direct,
+		"www.keep.example":    Direct,
+		"unrelated.org":       None,
+	} {
+		if got, _ := r.Match(name); got != want {
+			t.Errorf("Match(%q) = %v, want %v", name, got, want)
+		}
+	}
+	if v, rule := r.Match("foobar.example"); v != Block || rule.Text != "regex,foo,block" {
+		t.Errorf("the first matching regex should decide: %v by %v", v, rule)
+	}
+	if r.Len() != 6 {
+		t.Errorf("Len = %d, want 6", r.Len())
+	}
+	if err := NewRules().Add("regex,([a-z,direct", t.TempDir()); err == nil {
+		t.Error("an invalid regex was accepted")
+	}
+	if err := CheckRule("regex,^ad[0-9]+\\.example,block"); err != nil {
+		t.Errorf("CheckRule refused a valid regex: %v", err)
+	}
+	if !IsNameRule("regex") || !IsNameRule("domain-regex") || IsNameRule("cidr") {
+		t.Error("IsNameRule does not know regex kinds")
+	}
+}
+
 func TestRulesRefuseWhatTheyCannotRead(t *testing.T) {
 	for _, bad := range []string{
 		"suffix,example.com",           // no verdict

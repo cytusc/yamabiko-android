@@ -5,6 +5,8 @@
 
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart' as crypto;
+
 /// How destinations are sorted onto the direct path or the tunnel.
 enum SplitMode { rule, global }
 
@@ -639,23 +641,29 @@ class TrafficSnapshot {
 
 // ------------------------------------------------------------ 分流: names
 
-/// One rule about names: `suffix,example.com,proxy`, `domain,www.a.com,direct`
-/// or `keyword,gift,block`. The verdict is direct, proxy, block, or the name
-/// of a lane from [lanes].
+/// One routing rule, mihomo-style: `suffix,example.com,proxy`,
+/// `domain,www.a.com,direct`, `keyword,gift,block`,
+/// `regex,^ad[0-9]+,block` or `cidr,203.0.113.0/24,direct`. The verdict is
+/// direct, proxy, block, the name of a lane from [lanes], or the generated
+/// lane of a node it targets directly ([nodeLaneName]).
 class NameRule {
-  String kind; // suffix | domain | keyword
+  String kind; // suffix | domain | keyword | regex | cidr
   String value;
   String verdict;
 
   NameRule(this.kind, this.value, this.verdict);
 
-  static const kinds = ['suffix', 'domain', 'keyword'];
+  static const kinds = ['suffix', 'domain', 'keyword', 'regex', 'cidr'];
   static const listKind = 'list';
   static const verdicts = ['direct', 'proxy', 'block'];
   static const _aliases = {
     'domain-suffix': 'suffix',
     'full': 'domain',
     'domain-keyword': 'keyword',
+    'domain-regex': 'regex',
+    'regexp': 'regex',
+    'ip-cidr': 'cidr',
+    'ip': 'cidr',
     'reject': 'block',
   };
 
@@ -665,7 +673,11 @@ class NameRule {
   /// than one name: its value is the file's path.
   bool get isList => kind == listKind;
 
-  /// A route.rules line as a rule about names; null for an address rule.
+  /// Whether this rule matches by destination address (IP-CIDR) rather than
+  /// by a name.
+  bool get isAddress => kind == 'cidr';
+
+  /// A route.rules line as a rule; null when it is not one this app knows.
   static NameRule? parse(String line) {
     final p = line.split(',');
     if (p.length != 3) return null;
@@ -697,6 +709,43 @@ class NameRule {
   }
 }
 
+/// The lane name a rule uses when it targets [nodeName] directly. The core's
+/// lane names are ASCII (letters, digits, '-' and '_', 32 at most) while a
+/// node's name is free text, so the name is hashed into one: the same node
+/// always gets the same lane, and the mapping lane → node is rebuilt from the
+/// current node list whenever the config is built.
+const String _autoLanePrefix = 'nd_';
+
+String nodeLaneName(String nodeName) =>
+    '$_autoLanePrefix${crypto.sha256.convert(utf8.encode(nodeName)).toString().substring(0, 10)}';
+
+final RegExp _autoLanePattern = RegExp(r'^nd_[0-9a-f]{10}$');
+
+bool isAutoLaneName(String lane) => _autoLanePattern.hasMatch(lane);
+
+/// The lanes a config gets: [lanes] the user named by hand, plus one generated
+/// lane for every node a rule targets directly (a rule's verdict is
+/// [nodeLaneName] of the node). A rule naming a node therefore becomes
+/// `rule → lane → node` in the core, the way a mihomo rule names its proxy.
+Map<String, String> effectiveLanes({
+  required List<NameRule> rules,
+  required Map<String, String> lanes,
+  required List<NodeConfig> nodes,
+}) {
+  final out = <String, String>{...lanes};
+  if (nodes.isEmpty) return out;
+  final byLane = <String, String>{
+    for (final n in nodes) nodeLaneName(n.name): n.name,
+  };
+  for (final r in rules) {
+    final v = r.verdict;
+    if (NameRule.verdicts.contains(v) || out.containsKey(v)) continue;
+    final node = byLane[v];
+    if (node != null) out[v] = node;
+  }
+  return out;
+}
+
 /// One list of the rules pack the app keeps on the phone: the file under
 /// files/lists/, what it holds in words, and the verdict its names get.
 /// The order of [kRuleLists] is the order the rules are written in — later
@@ -724,6 +773,60 @@ const kRuleLists = <RuleList>[
   RuleList('direct.txt', '国内域名直连', 'direct', 108294),
   RuleList('reject.txt', '广告 / 追踪拦截', 'block', 216499),
 ];
+
+/// Built-in services that normally need the tunnel. These are ordinary rules
+/// so a user's rule for the same kind and domain remains authoritative.
+const kDefaultNameRuleDomains = <String>[
+  'telegram.org',
+  't.me',
+  'telegra.ph',
+  'openai.com',
+  'chatgpt.com',
+  'oaistatic.com',
+  'oaiusercontent.com',
+  'anthropic.com',
+  'claude.ai',
+  'gemini.google.com',
+  'ai.google.dev',
+  'generativelanguage.googleapis.com',
+  'youtube.com',
+  'youtu.be',
+  'googlevideo.com',
+  'ytimg.com',
+  'netflix.com',
+  'netflix.net',
+  'nflxvideo.net',
+  'nflximg.net',
+  'disneyplus.com',
+  'disney-plus.net',
+  'spotify.com',
+  'scdn.co',
+  'spotifycdn.com',
+  'github.com',
+  'githubusercontent.com',
+  'githubassets.com',
+  'github.io',
+  'docker.com',
+  'docker.io',
+  'dockerusercontent.com',
+  'microsoft.com',
+  'microsoftonline.com',
+  'office.com',
+  'office.net',
+  'live.com',
+  'windows.com',
+  'xbox.com',
+];
+
+List<NameRule> withDefaultNameRules(List<NameRule> rules) {
+  final out = [...rules];
+  for (final domain in kDefaultNameRuleDomains) {
+    if (!out.any((r) => r.kind == 'suffix' && r.value == domain)) {
+      out.add(NameRule('suffix', domain, 'proxy'));
+    }
+  }
+  return out;
+}
 
 /// What became of one name: one of the names desk's recent decisions.
 class NameDecision {

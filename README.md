@@ -8,7 +8,7 @@
 
 - **隧道**：走 [tsubasa](https://github.com/AFK-in-RL/tsubasa) 协议，专治丢包链路——FEC 前向纠错（线路长时间无丢包时修复包降到约 1/100）、4 路并发、QUIC / TLS 伪装、握手伪装（套 Chrome 的 QUIC / TLS 握手，rc.3 的 look）、端口跳跃（默认每 30 秒换一次端口）、MTU 可调。
 - **传输自动**：先起 UDP；8 秒没回应或发出去收不到回包，就切到 TCP/TLS 流；每 30 秒探一次 UDP，探通了切回。
-- **分流**：`规则模式` / `全局模式` 一键切换。域名规则（后缀 / 域名 / 关键词 → 直连 / 隧道 / 拦截 / 通道）+ 域名试查 + 最近判定 + 实时连接。常驻规则包：10 个 Loyalsoldier 列表（广告拦截 216,499、GFW 4,493、代理常用 26,858、国内域名直连 108,294、Apple / Google / iCloud / 内网 / GreatFire / 非中国 TLD，共 35.7 万条），首次打开自动下载、每天检查更新；国内网段 4,100+ 条直连，7 天自动更新。
+- **分流**：底栏「分流」页（`仪表盘` 右侧），规则模式 / 全局模式一键切换，像 mihomo 一样按规则选节点：每条规则可选直连、默认隧道、拦截，或直接指定某个节点（自动生成独立出口）。规则类型：域名后缀（DOMAIN-SUFFIX）、完整域名（DOMAIN）、关键词（DOMAIN-KEYWORD）、正则（DOMAIN-REGEX）、IP 段（IP-CIDR，支持直连 / 节点 / 拦截）；另有自建通道、域名试查、最近判定、实时连接。常驻规则包：10 个 Loyalsoldier 列表（广告拦截 216,499、GFW 4,493、代理常用 26,858、国内域名直连 108,294、Apple / Google / iCloud / 内网 / GreatFire / 非中国 TLD，共 35.7 万条），首次打开自动下载、每天检查更新；国内网段 4,100+ 条直连，7 天自动更新。
 - **分应用代理**：不启用 / 仅选中 / 排除选中，从系统应用列表里勾；下次连接生效。
 - **流量账本**：今日流量、流量分布、域名排行（最多 200 条，带搜索）、应用排行、直连候选（一键「设为直连」）、直连节省、时段分布。
 - **多节点 / 订阅**：节点列表（选点、复制分享链接、编辑参数、左滑删除）、`tsubasa://` 链接导入、订阅 URL 拉取、节点测速（经隧道下载 10 MB）。
@@ -53,7 +53,7 @@
 
 ## 代码在哪
 
-- `mobile/trial/lib/` —— Flutter 界面：`main.dart`（四标签 + 悬浮底栏）、`pages/`（仪表盘 / 流量 / 代理 / 设置，以及分流规则、分应用代理、订阅等子页）、`app_state.dart`、`models.dart`、`theme.dart`、`design.dart`、`widgets.dart`、`glass.dart`。
+- `mobile/trial/lib/` —— Flutter 界面：`main.dart`（五标签 + 悬浮底栏：仪表盘 / 分流 / 流量 / 代理 / 设置）、`pages/`（仪表盘 / 分流 / 流量 / 代理 / 设置，以及分应用代理、订阅、诊断等子页）、`app_state.dart`、`config.dart`、`models.dart`、`theme.dart`、`design.dart`、`widgets.dart`、`glass.dart`。
 - `mobile/trial/android/` —— `YamabikoVpnService.kt`（TUN → 核心）、`MainActivity`。
 - `mobile/trial/packages/yamabiko_core/` —— Go 核心的 MethodChannel 桥。
 - `mobile/trial/tool/` —— AAR 构建脚本、更新清单脚本。

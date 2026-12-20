@@ -202,13 +202,20 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 	direct = append(direct, doc.Strs("route.direct")...)
 	lanes, _ := lanesFromDoc(doc) // validated by prepare
 	addrRules, _ := splitRules(doc.Strs("route.rules"))
-	_, addrRules, _ = splitLaneRules(addrRules, lanes)
+	_, _, addrRules, _ = splitLaneRules(addrRules, lanes)
 	for _, line := range addrRules {
 		parts := strings.SplitN(line, ",", 3)
-		if len(parts) != 3 || !strings.EqualFold(strings.TrimSpace(parts[2]), "direct") {
-			return fmt.Errorf("route rule %q: where the adapter is the system's an address rule says direct or names a lane", line)
+		if len(parts) != 3 {
+			return fmt.Errorf("route rule %q: where the adapter is the system's an address rule says direct or names a lane (or says block or proxy)", line)
 		}
-		direct = append(direct, strings.TrimSpace(parts[1]))
+		switch strings.ToLower(strings.TrimSpace(parts[2])) {
+		case "direct":
+			direct = append(direct, strings.TrimSpace(parts[1]))
+		case "proxy":
+			// the tunnel's default: a rule that says so asks for nothing more
+		default:
+			return fmt.Errorf("route rule %q: where the adapter is the system's an address rule says direct or names a lane (or says block or proxy)", line)
+		}
 	}
 	directSet, err := names.NewSet(direct)
 	if err != nil {
@@ -294,6 +301,11 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 	}
 	defer func() { stop(); waitDesk() }()
 
+	// The lanes and the address rules: a destination a rule names a lane for
+	// goes by that lane, and one a rule says block is dropped before the
+	// direct router or the streams can see it.
+	_, routing, _ := laneRoutingOf(doc, desk) // validated by prepare
+
 	// TCP for the tunnel as streams, as with an adapter of yamabiko's own.
 	streams := newStreamRouter(nil, doc.Bool("streams.tcp", true), doc.Bool("streams.udp", false))
 	streams.meter = meter
@@ -305,10 +317,14 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 	go streamEngine.Run(ctx)
 	defer streamEngine.Close()
 
-	// The desk reads a question first; what is direct leaves next; the streams
-	// take what both leave for the tunnel.
+	// The desk reads a question first; a blocked destination is dropped next;
+	// what is direct leaves after that; the streams take what all leave for
+	// the tunnel.
 	if desk != nil {
 		sys.routers = append(sys.routers, desk)
+	}
+	if len(routing.blocks) > 0 {
+		sys.routers = append(sys.routers, &blockRouter{routing: routing})
 	}
 	sys.routers = append(sys.routers, dr, streams)
 	go sys.pump(ctx)
@@ -390,7 +406,8 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 		go autoTransport(ctx, autoParts{live: live, udp: mkUDP, tcp: mkTCP})
 	}
 	if len(lanes) > 0 {
-		_, routing, _ := laneRoutingOf(doc, desk) // validated by prepare
+		// Lanes: each is set to a node whose client runs beside the active
+		// one, and a rule that names a lane sends its names there.
 		if desk != nil {
 			live.moved = func(string) { desk.DropAnswers() }
 		}
